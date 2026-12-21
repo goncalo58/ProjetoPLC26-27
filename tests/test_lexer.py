@@ -419,3 +419,23 @@ def test_lexer_golden_files(f_path: Path) -> None:
         if line.strip()
     ]
     assert actual_lines == expected_lines
+
+    
+
+# ======================================================================
+# 7. Regressões corrigidas
+# ======================================================================
+
+def test_codigo_na_coluna_1_nao_e_comentario() -> None:
+    """CALL e CONTINUE na coluna 1 são código; 'C nota' é comentário."""
+    toks, errors = tokenize("CALL X\nCONTINUE\nC nota\n")
+    assert errors == []
+    assert [t.type for t in toks] == ["CALL", "ID", "NEWLINE", "CONTINUE", "NEWLINE"]
+
+
+def test_real_antes_de_operador_com_ponto() -> None:
+    """3.14.AND.Y não é um literal numérico mal formado."""
+    assert _pairs("  X = 3.14.AND.Y") == [
+        ("ID", "X"), ("ASSIGN", "="), ("REAL_CONST", pytest.approx(3.14)),
+        ("AND", ".AND."), ("ID", "Y"),
+    ]
