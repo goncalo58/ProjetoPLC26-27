@@ -244,7 +244,7 @@ class _PlyLexerRules:
     # ------------------------------------------------------------------
 
     def t_COMMENT_COL1(self, t):
-        r"^[C*].*"
+        r"^(?:\*|C(?![A-Za-z0-9_])(?![ \t]*[=(])).*"
         # Linha iniciada por C, c ou * na coluna 1 é comentário (regra clássica).
         pass
 
@@ -409,7 +409,7 @@ class _PlyLexerRules:
     # ------------------------------------------------------------------
 
     def t_MALFORMED_NUMBER(self, t):
-        r"\d+\.\d+\.[\d.]*"
+        r"\d+\.\d+\.(?![A-Za-z])[\d.]*"
         self._add_error(t.lineno, t.lexpos, f"literal numérico mal formado '{t.value}'.")
         self._at_line_start = False
 
