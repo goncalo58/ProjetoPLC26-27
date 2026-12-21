@@ -9,7 +9,7 @@ Principais decisões:
 - **Compatibilidade com `ply.yacc` (Fase 2)**: `FortranLexer` implementa `input(source)` e `token()`, garantindo um token `NEWLINE` no fim de cada instrução não vazia (incluindo a última linha do ficheiro).
 - **Distinção entre `LABEL` e `INTEGER_CONST`**: uma flag booleana `_at_line_start` indica se ainda não foi emitido nenhum token na linha atual. Se aparecer um inteiro (1 a 5 dígitos) nessa posição, é emitido como `LABEL`; todos os restantes inteiros (`DO 10 I = 1, N`, `GOTO 20`) são `INTEGER_CONST`.
 - **Insensibilidade a maiúsculas/minúsculas**: ativada via `re.IGNORECASE`, normalizando palavras-chave e identificadores para maiúsculas. Os literais `STRING_CONST` preservam o texto original.
-- **Identificadores**: aceitam o carácter `_` após a primeira letra (`[A-Za-z][A-Za-z0-9_]*`), mantendo compatibilidade com ANSI X3.9-1978 e com extensões comuns de Fortran 77.
+- **Identificadores**: Como extensão ao ANSI X3.9-1978, os identificadores aceitam _ e não têm o limite de 6 caracteres.
 - **Token `*` único (`STAR`)**: usado em multiplicação, `PRINT *,`, `READ(*,*)` e `CHARACTER*10`; a distinção é sintática (Fase 2).
 - **Funções intrínsecas**: `MOD`, `ABS`, `SQRT`, `MAX`, `MIN`, etc. saem como `ID` e são resolvidas na análise semântica. `REAL` e `INTEGER` existem como palavras-chave de tipo; a ambiguidade com funções de conversão será tratada no parser.
 
@@ -63,7 +63,7 @@ Todos os erros léxicos são acumulados na lista `lexer.errors` (sem abortar a a
 
 - **Palavras-chave reservadas**: não é permitido usar palavras-chave (`TO`, `NONE`, `DATA`, etc.) como nomes de variáveis.
 - **Espaços como delimitadores**: não são suportadas formas sem espaços como `DO10I=1,5` (simplificação permitida pelo enunciado).
-- **Comentários na coluna 1**: linhas que comecem na coluna 1 por `C`, `c` ou `*` são sempre tratadas como comentário; instruções como `CALL X` devem estar indentadas.
+- **Comentários**: são comentários as linhas que começam na coluna 1 por *, ou por C/c isolado que não seja seguido de = ou (, e o texto a seguir a !.
 - **Formato livre**: não são suportadas linhas de continuação na coluna 6 nem truncagem na coluna 72.
 - **Fora do âmbito**: constantes Hollerith, `IF` aritmético, `GOTO` computado e palavras-chave avançadas (`FORMAT`, `COMPLEX`, `DOUBLE PRECISION`, `COMMON`, `DATA`, `EQUIVALENCE`, `OPEN`, `CLOSE`, etc.), que são reconhecidas com aviso mas não suportadas nas fases seguintes.
 
