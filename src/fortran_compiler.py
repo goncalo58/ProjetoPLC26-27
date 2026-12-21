@@ -62,7 +62,7 @@ def run_lex_only(source_path):
 
     try:
         source = source_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"Erro ao ler '{source_path}': {exc}", file=sys.stderr)
         return 1
 
