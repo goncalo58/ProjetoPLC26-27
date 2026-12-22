@@ -67,8 +67,6 @@ UNSUPPORTED_KEYWORDS = {
     "PAUSE",
     "COMPLEX",
     "DOUBLE_PRECISION",
-    "IMPLICIT",
-    "NONE",
     "COMMON",
     "DATA",
     "EQUIVALENCE",
@@ -267,8 +265,6 @@ class _PlyLexerRules:
 
     # ------------------------------------------------------------------
     # Palavras-chave compostas (duas palavras)
-    # Definidas ANTES de t_ID porque o PLY testa funções pela ordem de
-    # definição. O \b garante que 'END' sozinho não casa com 'END IF'.
     # ------------------------------------------------------------------
 
     def t_GO_TO(self, t):
@@ -335,8 +331,6 @@ class _PlyLexerRules:
 
     # ------------------------------------------------------------------
     # Literais lógicos e operadores com ponto
-    # Definidos ANTES de t_REAL_CONST para evitar conflitos com números
-    # terminados em ponto (ex.: 1.EQ.2, 5.AND.X).
     # ------------------------------------------------------------------
 
     def t_LOGICAL_CONST(self, t):
@@ -405,7 +399,7 @@ class _PlyLexerRules:
         self._at_line_start = False
 
     # ------------------------------------------------------------------
-    # Literais numéricos mal formados (ANTES de REAL_CONST e INTEGER_CONST)
+    # Literais numéricos mal formados
     # ------------------------------------------------------------------
 
     def t_MALFORMED_NUMBER(self, t):
@@ -420,7 +414,6 @@ class _PlyLexerRules:
 
     # ------------------------------------------------------------------
     # Literais reais, inteiros e labels
-    # `\d+\.(?![A-Za-z])` impede que `1.` seja consumido como real em `1.EQ.2`.
     # ------------------------------------------------------------------
 
     def t_REAL_CONST(self, t):
@@ -432,7 +425,6 @@ class _PlyLexerRules:
     def t_INTEGER_CONST(self, t):
         r"\d+"
         if self._at_line_start:
-            # No início de uma instrução, 1 a 5 dígitos formam um LABEL.
             if len(t.value) > 5:
                 self._add_error(
                     t.lineno,
@@ -449,7 +441,7 @@ class _PlyLexerRules:
         return self._emit(t)
 
     # ------------------------------------------------------------------
-    # Literais string (preservam maiúsculas/minúsculas; '' -> ')
+    # Literais string
     # ------------------------------------------------------------------
 
     def t_STRING_CONST(self, t):
@@ -489,7 +481,7 @@ class _PlyLexerRules:
         return self._emit(t)
 
     # ------------------------------------------------------------------
-    # Operadores de 2 caracteres (ANTES dos de 1 carácter) e pontuação
+    # Operadores e pontuação
     # ------------------------------------------------------------------
 
     def t_POWER(self, t):
@@ -543,11 +535,7 @@ class _PlyLexerRules:
 
 
 class FortranLexer:
-    """Wrapper de alto nível compatível com a interface do ply.yacc.
-
-    Normaliza fins de linha, recolhe os tokens (garantindo `NEWLINE` no fim da
-    última instrução) e expõe `input(source)` e `token()` para o parser.
-    """
+    """Wrapper de alto nível compatível com a interface do ply.yacc."""
 
     def __init__(self):
         self._rules = _PlyLexerRules()

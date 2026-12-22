@@ -1,0 +1,6 @@
+linha 4
+declaração 'INTEGER' após instrução executável
+linha 5
+esperava-se 'THEN'
+linha 6
+instrução 'COMMON' não suportada

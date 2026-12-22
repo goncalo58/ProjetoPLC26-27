@@ -1,0 +1,42 @@
+Program
+  units:
+    ProgramUnit(kind='PROGRAM', name='DECLS')
+      decls:
+        VarDecl
+          type_spec:
+            TypeSpec(name='INTEGER')
+          declarators:
+            Declarator(name='A')
+              dims:
+                Dim(upper=5)
+            Declarator(name='B')
+              dims:
+                Dim(lower=0, upper=9)
+        VarDecl
+          type_spec:
+            TypeSpec(name='CHARACTER', length=10)
+          declarators:
+            Declarator(name='NOME')
+        ParameterDecl
+          items:
+            ParameterItem(name='N')
+              value:
+                IntLit(value=10)
+        DimensionDecl
+          declarators:
+            Declarator(name='C')
+              dims:
+                Dim(upper=3)
+      body:
+        Read(unit=5, fmt='*')
+          items:
+            ArrayOrCall(name='A')
+              args:
+                IntLit(value=1)
+        Write(unit='*', fmt='*')
+          items:
+            StringLit(value='Valor:')
+            ArrayOrCall(name='A')
+              args:
+                IntLit(value=1)
+        Stop(code=0)
