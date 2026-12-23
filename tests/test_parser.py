@@ -498,3 +498,21 @@ def test_cli_ast_valid_and_invalid(capsys):
     captured_err = capsys.readouterr()
     assert rc_err != 0
     assert "Erro sintático" in captured_err.err
+
+
+
+# ======================================================================
+# 9. Verifica que uma chamada sem argumentos, como X = F(), é aceite
+#    pelo parser e gera uma lista de argumentos vazia.
+# ======================================================================
+
+
+
+
+def test_chamada_sem_argumentos():
+    from src.parser import parse
+
+    r = parse("PROGRAM P\nX = F()\nEND\n")
+
+    assert r.syntax_errors == []
+    assert r.ast.units[0].body[0].value.args == []

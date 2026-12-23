@@ -901,6 +901,11 @@ class _PlyParserRules:
         line, col = self._pos(p, 1)
         p[0] = ArrayOrCall(line=line, col=col, name=p[1], args=p[3])
 
+    def p_expr_call_empty(self, p: Any) -> None:
+        """expr : ID LPAREN RPAREN"""
+        line, col = self._pos(p, 1)
+        p[0] = ArrayOrCall(line=line, col=col, name=p[1], args=[])
+
     def p_expr_type_conversion(self, p: Any) -> None:
         """expr : REAL LPAREN arg_list RPAREN
                 | INTEGER LPAREN arg_list RPAREN"""
