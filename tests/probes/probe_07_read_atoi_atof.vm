@@ -1,0 +1,15 @@
+// Sonda 7: `read` + `atoi` e `atof` (fornecer 2 linhas de entrada: -42 e 3.25)
+// Esperado:
+//   -42
+//   3.25
+start
+    read
+    atoi
+    writei
+    writeln
+
+    read
+    atof
+    writef
+    writeln
+stop

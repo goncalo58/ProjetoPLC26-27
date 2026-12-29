@@ -1,0 +1,24 @@
+// Sonda 8: testar se `alloc 3` inicializa a zeros
+// Resultado real na EWVM: `alloc 3` inicializa com `[null, null, null]`,
+// provocando "Illegal Operand: writei - element not Integer" ao ler antes de escrever.
+
+pushi 0
+start
+    alloc 3
+    storeg 0
+    pushg 0
+    pushi 2
+    loadn
+    writei
+    writeln
+
+    pushg 0
+    pushi 2
+    pushi 77
+    storen
+    pushg 0
+    pushi 2
+    loadn
+    writei
+    writeln
+stop

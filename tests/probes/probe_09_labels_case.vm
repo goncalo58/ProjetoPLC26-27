@@ -1,0 +1,10 @@
+// Sonda 9: etiquetas com underscores/dígitos e mnemónicos em minúsculas
+// Esperado:
+//   123
+start
+    jump prog_main_l10
+prog_main_l10:
+    pushi 123
+    writei
+    writeln
+stop

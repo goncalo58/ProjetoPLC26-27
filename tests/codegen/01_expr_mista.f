@@ -1,0 +1,7 @@
+PROGRAM P
+INTEGER A
+REAL B
+A = 3
+B = A * 2.5 + 1
+PRINT *, B
+END

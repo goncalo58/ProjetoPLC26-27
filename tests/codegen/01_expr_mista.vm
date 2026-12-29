@@ -1,0 +1,18 @@
+pushi 0                      // gp[0]: A (INTEGER)
+pushf 0.0                    // gp[1]: B (REAL)
+
+start                        // PROGRAM P
+    pushi 3
+    storeg 0                     // linha 4
+    pushg 0
+    itof
+    pushf 2.5
+    fmul
+    pushi 1
+    itof
+    fadd
+    storeg 1                     // linha 5
+    pushg 1
+    writef
+    writeln                      // linha 6
+stop

@@ -1,0 +1,21 @@
+// Sonda 5: slot de retorno antes dos args + `pop 2` no chamador
+// Esperado:
+//   30
+// Alternativa: valor errado ou stack underflow se `return` alterar os args.
+start
+    pushi 0
+    pushi 10
+    pushi 20
+    pusha soma
+    call
+    pop 2
+    writei
+    writeln
+stop
+
+soma:
+    pushl -2
+    pushl -1
+    add
+    storel -3
+    return

@@ -1,0 +1,29 @@
+// Sonda 1: ordem de operandos de `store 0` e validade de `pushl -1` / `storel -1`
+// Esperado se store 0 = [addr, val] (val no topo) e pushl -1 válido:
+//   42
+//   99
+// Alternativa: erro de execução ou 0 se a ordem de store 0 for [val, addr] (addr no topo).
+pushi 0
+start
+    pushgp
+    pushi 0
+    padd
+    pushi 42
+    store 0
+    pushg 0
+    writei
+    writeln
+
+    pushi 10
+    pusha testa_neg
+    call
+    writei
+    writeln
+stop
+
+testa_neg:
+    pushl -1
+    pushi 89
+    add
+    storel -1
+    return

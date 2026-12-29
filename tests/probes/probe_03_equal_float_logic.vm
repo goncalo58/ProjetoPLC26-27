@@ -1,0 +1,25 @@
+// Sonda 3: `equal` com reais e com valores lógicos (0/1)
+// Esperado se equal suporta floats e lógicos:
+//   1
+//   0
+//   1
+// Alternativa: erro de tipo ou 0 na 1.ª linha se equal não suportar floats.
+start
+    pushf 1.5
+    pushf 1.5
+    equal
+    writei
+    writeln
+
+    pushf 1.5
+    pushf 2.5
+    equal
+    writei
+    writeln
+
+    pushi 1
+    pushi 1
+    equal
+    writei
+    writeln
+stop

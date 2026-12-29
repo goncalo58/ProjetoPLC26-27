@@ -1,0 +1,8 @@
+PROGRAM P
+INTEGER I, S
+S = 0
+DO 10 I = 6, 2, -2
+S = S + I
+10 CONTINUE
+PRINT *, S
+END

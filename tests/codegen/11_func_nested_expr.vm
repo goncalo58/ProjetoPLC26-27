@@ -1,0 +1,44 @@
+pushi 0                      // gp[0]: R (INTEGER)
+pushi 0                      // gp[1]: temp
+pushi 0                      // gp[2]: temp
+
+start                        // PROGRAM P
+    pushi 0                      // slot retorno F
+    pushi 3
+    storeg 1
+    pushgp
+    pushi 1
+    padd
+    pusha fn_f
+    call
+    pop 1
+    pushi 0                      // slot retorno F
+    pushi 4
+    storeg 2
+    pushgp
+    pushi 2
+    padd
+    pusha fn_f
+    call
+    pop 1
+    add
+    storeg 0                     // linha 3
+    pushg 0
+    writei
+    writeln                      // linha 4
+stop
+
+fn_f:    // FUNCTION F(X)
+    pushi 0                      // fp[0]: F (INTEGER)
+    pushl -1
+    load 0
+    pushl -1
+    load 0
+    mul
+    storel 0                     // linha 8
+    jump fn_f_epilogue           // RETURN (linha 9)
+fn_f_epilogue:
+    pushl 0                      // retorno de F
+    storel -2
+    pop 1                        // limpa variáveis locais
+    return

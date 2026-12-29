@@ -1,58 +1,68 @@
-# ProjetoPLC26-27
-Gonçalo Miguel Abreu Pereira
-Nuno Rei de Sousa Pinto
-Tiago Varandas Guedes
-
 # Compilador de Fortran 77 (ANSI X3.9-1978) para EWVM
 
-Projeto de Processamento de Linguagens e Compiladores (2026/2027) desenvolvido em Python com PLY (`ply.lex` e `ply.yacc`).
+Projeto de Processamento de Linguagens e Compiladores (2026/2027) em Python/PLY.
 
-## Estado Atual
-* **Fase 1 — Análise Léxica (`src/lexer.py`)**: concluída.
-* **Fase 2 — Análise Sintática e AST (`src/parser.py`, `src/ast_nodes.py`)**: concluída (gramática LALR(1) com 0 conflitos).
-* **Fase 3 — Análise Semântica (`src/symbol_table.py`, `src/semantic.py`)**: concluída (tabela de símbolos, verificação de tipos, labels/DO/GOTO, arrays 1D, subprogramas e anotações para a Fase 4).
-* **Fase 4 — Geração de Código EWVM**: próxima etapa.
+## Estado do Projeto
+- **Fase 1 — Análise Léxica (`src/lexer.py`)**: concluída.
+- **Fase 2 — Análise Sintática e AST (`src/parser.py`, `src/ast_nodes.py`)**: concluída (LALR(1), 0 conflitos).
+- **Fase 3 — Análise Semântica (`src/symbol_table.py`, `src/semantic.py`)**: concluída.
+- **Fase 4 — Geração de Código EWVM (`src/emitter.py`, `src/codegen.py`, `src/runtime_helpers.py`)**: concluída.
+- **Valorização A — Subprogramas (`FUNCTION`/`SUBROUTINE`)**: concluída (com passagem por referência).
+- **Valorização B — Otimização (`src/optimizer.py`, flag `-O`)**: concluída (otimizações sobre a AST e *peephole* sobre a RI simbólica).
 
 ## Estrutura do Repositório
 
 ```text
 ProjetoPLC26-27/
+├── fortran_compiler.py   # Wrapper CLI na raiz do projeto
 ├── src/
-│   ├── lexer.py              # Fase 1: Análise Léxica
-│   ├── ast_nodes.py          # Nós da AST, dump() e NodeVisitor
-│   ├── parser.py             # Fase 2: Análise Sintática
-│   ├── symbol_table.py       # Fase 3: Tabela de símbolos e âmbitos
-│   ├── semantic.py           # Fase 3: Verificador semântico e anotações
-│   └── fortran_compiler.py   # Interface de linha de comandos (CLI)
+│   ├── lexer.py
+│   ├── ast_nodes.py
+│   ├── parser.py
+│   ├── symbol_table.py
+│   ├── semantic.py
+│   ├── emitter.py
+│   ├── runtime_helpers.py
+│   ├── codegen.py
+│   ├── optimizer.py
+│   └── fortran_compiler.py
 ├── tests/
-│   ├── examples/             # Os 7 programas oficiais do enunciado
-│   ├── parser/               # Casos golden do parser (.f / .ast / .err)
-│   ├── semantic/             # Casos golden inválidos da semântica (.f / .err)
+│   ├── examples/         # 7 exemplos oficiais do enunciado
+│   ├── probes/           # Sondas de validação na EWVM real
+│   ├── codegen/          # 12 casos golden (.f, .in, .out, .vm)
+│   ├── ewvm_sim.py       # Simulador mínimo EWVM para testes
 │   ├── test_lexer.py
 │   ├── test_parser.py
-│   └── test_semantic.py
-└── doc/
-    ├── lexer.md
-    ├── parser.md
-    └── semantic.md
+│   ├── test_semantic.py
+│   ├── test_codegen.py
+│   └── test_optimizer.py
+├── doc/
+│   ├── codegen.md        # Documentação técnica da Fase 4
+│   └── optimizer.md      # Documentação técnica da Valorização B
+└── README.md
 ```
 
-## Instalação e Utilização
+## Utilização
 
 ```bash
-python3 -m venv .venv
 source .venv/bin/activate
-pip install ply pytest
 
-# Fase 1: listar tokens
-python src/fortran_compiler.py --tokens tests/examples/02_fatorial.f
+# Compilar para EWVM (gera <nome>.vm por omissão)
+python fortran_compiler.py tests/examples/05_conversor.f
+python fortran_compiler.py tests/examples/05_conversor.f -o saida.vm
 
-# Fase 2: imprimir AST
-python src/fortran_compiler.py --ast tests/examples/02_fatorial.f
+# Compilar com otimização (-O) — Valorização B
+python fortran_compiler.py tests/examples/05_conversor.f -O -o saida_opt.vm
+python fortran_compiler.py tests/examples/07_subroutine.f -O --ir
 
-# Fase 3: análise léxica + sintática + semântica
-python src/fortran_compiler.py --check tests/examples/05_conversor.f
+# Imprimir representação simbólica intermédia (--ir)
+python fortran_compiler.py tests/examples/07_subroutine.f --ir
 
-# Executar toda a bateria de testes
+# Fases individuais
+python fortran_compiler.py --tokens tests/examples/02_fatorial.f
+python fortran_compiler.py --ast tests/examples/02_fatorial.f
+python fortran_compiler.py --check tests/examples/05_conversor.f
+
+# Bateria completa de testes (221 testes — Fases 1 a 4 + Valorizações A e B)
 python -m pytest -v
 ```

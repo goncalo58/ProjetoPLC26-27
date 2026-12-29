@@ -1,0 +1,33 @@
+pushi 0                      // gp[0]: array A (base)
+
+start                        // PROGRAM P
+    alloc 3                      // aloca A(1:3)
+    storeg 0
+    pushg 0
+    pushi 1
+    pushi 10
+    storen                       // linha 3
+    pushg 0
+    pushi 1
+    padd
+    pusha sub_inc                // CALL INC (linha 4)
+    call
+    pop 1
+    pushg 0
+    pushi 1
+    loadn
+    writei
+    writeln                      // linha 5
+stop
+
+sub_inc:    // SUBROUTINE INC(V)
+    pushl -1
+    load 0
+    pushi 5
+    add
+    pushl -1
+    swap
+    store 0                      // linha 9
+    jump sub_inc_epilogue        // RETURN (linha 10)
+sub_inc_epilogue:
+    return

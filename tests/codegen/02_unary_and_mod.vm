@@ -1,0 +1,21 @@
+pushi 0                      // gp[0]: X (INTEGER)
+
+start                        // PROGRAM P
+    pushi 0
+    pushi 10
+    sub
+    storeg 0                     // linha 3
+    pushi 0
+    pushg 0
+    sub
+    writei
+    pushs " "
+    writes
+    pushi 0
+    pushi 7
+    sub
+    pushi 3
+    mod
+    writei
+    writeln                      // linha 4
+stop

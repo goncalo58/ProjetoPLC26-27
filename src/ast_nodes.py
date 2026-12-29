@@ -345,18 +345,17 @@ def dump(node: ASTNode, indent: int = 0) -> str:
     child_entries: list[tuple[str, Any]] = []
 
     for f in fields(node):
-        if f.name in ("line", "col"):
-            continue
-        val = getattr(node, f.name)
-        if isinstance(val, ASTNode):
-            child_entries.append((f.name, val))
-        elif isinstance(val, list):
-            if val and all(isinstance(x, ASTNode) for x in val):
+        if f.name not in ("line", "col"):
+            val = getattr(node, f.name)
+            if isinstance(val, ASTNode):
                 child_entries.append((f.name, val))
-            elif val:
+            elif isinstance(val, list):
+                if val and all(isinstance(x, ASTNode) for x in val):
+                    child_entries.append((f.name, val))
+                elif val:
+                    scalar_parts.append(f"{f.name}={val!r}")
+            elif val is not None:
                 scalar_parts.append(f"{f.name}={val!r}")
-        elif val is not None:
-            scalar_parts.append(f"{f.name}={val!r}")
 
     header = f"{pad}{cls_name}"
     if scalar_parts:

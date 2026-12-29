@@ -1,0 +1,56 @@
+pushi 0                      // gp[0]: I (INTEGER)
+pushi 0                      // gp[1]: J (INTEGER)
+pushi 0                      // gp[2]: C (INTEGER)
+pushi 0                      // gp[3]: temp
+pushi 0                      // gp[4]: temp
+
+start                        // PROGRAM P
+    pushi 0
+    storeg 2                     // linha 3
+    pushi 1
+    storeg 0                     // DO I (linha 4)
+    pushi 3                      // iterações em compile-time
+    storeg 3
+p_do_test_1:
+    pushg 3
+    pushi 0
+    sup
+    jz p_do_end_2
+    pushi 1
+    storeg 1                     // DO J (linha 5)
+    pushi 2                      // iterações em compile-time
+    storeg 4
+p_do_test_3:
+    pushg 4
+    pushi 0
+    sup
+    jz p_do_end_4
+    pushg 2
+    pushi 1
+    add
+    storeg 2                     // linha 6
+p_l10:    // linha 7
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 4
+    pushi 1
+    sub
+    storeg 4
+    jump p_do_test_3
+p_do_end_4:
+    pushg 0
+    pushi 1
+    add
+    storeg 0
+    pushg 3
+    pushi 1
+    sub
+    storeg 3
+    jump p_do_test_1
+p_do_end_2:
+    pushg 2
+    writei
+    writeln                      // linha 8
+stop

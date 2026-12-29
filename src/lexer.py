@@ -553,11 +553,10 @@ class FortranLexer:
         self._tokens = []
         self._index = 0
 
-        while True:
-            tok = self._rules.lexer.token()
-            if tok is None:
-                break
+        tok = self._rules.lexer.token()
+        while tok is not None:
             self._tokens.append(tok)
+            tok = self._rules.lexer.token()
 
         # Garantir NEWLINE no fim da última instrução mesmo sem '\n' final.
         if not self._rules._at_line_start:

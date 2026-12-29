@@ -1,0 +1,9 @@
+PROGRAM P
+INTEGER I, J, C
+C = 0
+DO 10 I = 1, 3
+DO 10 J = 1, 2
+C = C + 1
+10 CONTINUE
+PRINT *, C
+END

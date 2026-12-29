@@ -306,11 +306,10 @@ def test_build_lexer_isolation_and_yacc_interface() -> None:
     assert len(lex2.errors) == 0
 
     stream = []
-    while True:
-        tok = lex2.token()
-        if tok is None:
-            break
+    tok = lex2.token()
+    while tok is not None:
         stream.append(tok.type)
+        tok = lex2.token()
     assert stream == ["ID", "ASSIGN", "INTEGER_CONST", "NEWLINE"]
 
 

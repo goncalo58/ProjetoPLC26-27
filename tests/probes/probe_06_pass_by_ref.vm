@@ -1,0 +1,65 @@
+// Sonda 6: passagem por referência de global, local e elemento de array (via padd + load 0 / store 0)
+// NOTA: se a Sonda 1 mostrar que `store 0` quer addr no topo, trocar `pushl -1` com o valor.
+// Esperado:
+//   11
+//   22
+//   33
+pushi 10    // gp[0]: global
+pushi 0     // gp[1]: array base
+start
+    // 1. Global por referência
+    pushgp
+    pushi 0
+    padd
+    pusha inc1
+    call
+    pop 1
+    pushg 0
+    writei
+    writeln
+
+    // 2. Local por referência (via função intermédia)
+    pusha testa_local
+    call
+
+    // 3. Elemento de array na Struct Heap por referência (a[1] = 32 -> 33)
+    alloc 3
+    storeg 1
+    pushg 1
+    pushi 1
+    pushi 32
+    storen
+    pushg 1
+    pushi 1
+    padd
+    pusha inc1
+    call
+    pop 1
+    pushg 1
+    pushi 1
+    loadn
+    writei
+    writeln
+stop
+
+testa_local:
+    pushi 21
+    pushfp
+    pushi 0
+    padd
+    pusha inc1
+    call
+    pop 1
+    pushl 0
+    writei
+    writeln
+    return
+
+inc1:
+    pushl -1
+    pushl -1
+    load 0
+    pushi 1
+    add
+    store 0
+    return

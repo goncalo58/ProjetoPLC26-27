@@ -1,0 +1,53 @@
+start                        // PROGRAM P
+    pushf 0.0
+    pushf 2.0
+    pushi 0
+    pushi 2
+    sub
+    pusha __fpow
+    call
+    pop 2
+    writef
+    writeln                      // linha 2
+stop
+
+__fpow:    // runtime: REAL ** INTEGER
+    pushf 1.0                    // fp[0]: res = 1.0
+    pushl -1                     // fp[1]: e = exp
+    pushi 0                      // fp[2]: neg = 0
+    pushl 1
+    pushi 0
+    inf
+    jz __fpow_loop
+    pushi 1
+    storel 2
+    pushi 0
+    pushl 1
+    sub
+    storel 1
+__fpow_loop:
+    pushl 1
+    pushi 0
+    sup
+    jz __fpow_done
+    pushl 0
+    pushl -2
+    fmul
+    storel 0
+    pushl 1
+    pushi 1
+    sub
+    storel 1
+    jump __fpow_loop
+__fpow_done:
+    pushl 2
+    jz __fpow_ret
+    pushf 1.0
+    pushl 0
+    fdiv
+    storel 0
+__fpow_ret:
+    pushl 0
+    storel -3
+    pop 3
+    return

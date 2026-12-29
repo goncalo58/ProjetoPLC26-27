@@ -1,0 +1,15 @@
+// Sonda 4: inicialização de reais com `pushf 0.0` vs `pushi 0` (pushn)
+// Esperado:
+//   0.0 (ou 0)
+//   0.0 (ou 0) — se a 2.ª linha der erro, floats TÊM de usar `pushf 0.0`.
+pushf 0.0
+pushi 0
+start
+    pushg 0
+    writef
+    writeln
+
+    pushg 1
+    writef
+    writeln
+stop

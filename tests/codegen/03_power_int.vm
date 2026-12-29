@@ -1,0 +1,33 @@
+start                        // PROGRAM P
+    pushi 0
+    pushi 3
+    pushi 4
+    pusha __ipow
+    call
+    pop 2
+    writei
+    writeln                      // linha 2
+stop
+
+__ipow:    // runtime: INTEGER ** INTEGER
+    pushi 1                      // fp[0]: res = 1
+    pushl -1                     // fp[1]: e = exp
+__ipow_loop:
+    pushl 1
+    pushi 0
+    sup
+    jz __ipow_end
+    pushl 0
+    pushl -2
+    mul
+    storel 0
+    pushl 1
+    pushi 1
+    sub
+    storel 1
+    jump __ipow_loop
+__ipow_end:
+    pushl 0
+    storel -3
+    pop 2
+    return

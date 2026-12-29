@@ -1,0 +1,13 @@
+// Sonda 10: `pusha` / `call` para etiqueta definida depois do `stop`
+// Esperado:
+//   555
+start
+    pusha sub_depois
+    call
+stop
+
+sub_depois:
+    pushi 555
+    writei
+    writeln
+    return

@@ -142,6 +142,8 @@ INTRINSICS: dict[str, tuple[int, int, Optional[str]]] = {
     "INTEGER": (1, 1, "INTEGER"),
     "REAL": (1, 1, "REAL"),
     "FLOAT": (1, 1, "REAL"),
+    "SIN": (1, 1, "REAL"),
+    "COS": (1, 1, "REAL"),
 }
 
 
@@ -304,18 +306,18 @@ class SemanticAnalyzer(NodeVisitor):
                     node.col,
                     f"parâmetro formal '{param}' duplicado em '{node.name}'.",
                 )
-                continue
-            scope.define(
-                Symbol(
-                    name=param,
-                    kind="PARAM",
-                    dtype=self._implicit_dtype(param),
-                    line=node.line,
-                    col=node.col,
-                    is_arg=True,
-                    typed=False,
+            else:
+                scope.define(
+                    Symbol(
+                        name=param,
+                        kind="PARAM",
+                        dtype=self._implicit_dtype(param),
+                        line=node.line,
+                        col=node.col,
+                        is_arg=True,
+                        typed=False,
+                    )
                 )
-            )
 
         if node.kind == "FUNCTION":
             has_header_type = node.return_type is not None
@@ -521,27 +523,26 @@ class SemanticAnalyzer(NodeVisitor):
                     item.col,
                     f"identificador '{item.name}' redeclarado (já declarado na linha {sym.line}).",
                 )
-                continue
-
-            if sym is not None:
-                self._check_assign_types(sym.dtype, val_type, item.line, item.col, item.value)
-                dtype = sym.dtype
             else:
-                self._check_shadowing(item.name, item.line, item.col)
-                dtype = val_type
+                if sym is not None:
+                    self._check_assign_types(sym.dtype, val_type, item.line, item.col, item.value)
+                    dtype = sym.dtype
+                else:
+                    self._check_shadowing(item.name, item.line, item.col)
+                    dtype = val_type
 
-            self.current_scope.define(
-                Symbol(
-                    name=item.name,
-                    kind="CONSTANT",
-                    dtype=dtype,
-                    line=item.line,
-                    col=item.col,
-                    is_param=True,
-                    typed=True,
-                    const_value=const_val,
+                self.current_scope.define(
+                    Symbol(
+                        name=item.name,
+                        kind="CONSTANT",
+                        dtype=dtype,
+                        line=item.line,
+                        col=item.col,
+                        is_param=True,
+                        typed=True,
+                        const_value=const_val,
+                    )
                 )
-            )
 
     # ------------------------------------------------------------------
     # Instruções executáveis
@@ -700,13 +701,12 @@ class SemanticAnalyzer(NodeVisitor):
         for item in node.items:
             if isinstance(item, ArrayOrCall):
                 sym = self._ensure_symbol(item.name, item.line, item.col)
-                if sym.dtype == "UNKNOWN":
-                    continue
-                if sym.kind != "ARRAY":
-                    self._add_error(item.line, item.col, f"'{item.name}' não é um array.")
-                    continue
-                self.visit_expr(item)
-                self.annotations.resolved_symbols[id(item)] = sym
+                if sym.dtype != "UNKNOWN":
+                    if sym.kind != "ARRAY":
+                        self._add_error(item.line, item.col, f"'{item.name}' não é um array.")
+                    else:
+                        self.visit_expr(item)
+                        self.annotations.resolved_symbols[id(item)] = sym
             elif isinstance(item, Var):
                 sym = self._ensure_symbol(item.name, item.line, item.col)
                 self.annotations.resolved_symbols[id(item)] = sym
@@ -797,20 +797,19 @@ class SemanticAnalyzer(NodeVisitor):
             sym = self.current_scope.lookup(arg.name) if isinstance(arg, (Var, ArrayOrCall)) else None
             is_array = isinstance(arg, Var) and sym is not None and sym.kind == "ARRAY"
             is_element = isinstance(arg, ArrayOrCall) and sym is not None and sym.kind == "ARRAY"
-            if atype == "UNKNOWN":
-                continue
-            if atype != ptype:
-                self._add_error(
-                    arg.line,
-                    arg.col,
-                    f"argumento {i} de '{proc.name}': esperava {ptype}, recebeu {atype}.",
-                )
-            elif (is_array and not parray) or (parray and not (is_array or is_element)):
-                self._add_error(
-                    arg.line,
-                    arg.col,
-                    f"argumento {i} de '{proc.name}': array e escalar não combinam.",
-                )
+            if atype != "UNKNOWN":
+                if atype != ptype:
+                    self._add_error(
+                        arg.line,
+                        arg.col,
+                        f"argumento {i} de '{proc.name}': esperava {ptype}, recebeu {atype}.",
+                    )
+                elif (is_array and not parray) or (parray and not (is_array or is_element)):
+                    self._add_error(
+                        arg.line,
+                        arg.col,
+                        f"argumento {i} de '{proc.name}': array e escalar não combinam.",
+                    )
 
     def visit_expr(self, expr: Expr) -> str:
         """Valida `expr`, regista o tipo em `annotations.expr_types` e devolve-o."""

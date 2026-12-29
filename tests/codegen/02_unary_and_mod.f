@@ -1,0 +1,5 @@
+PROGRAM P
+INTEGER X
+X = -10
+PRINT *, -X, ' ', MOD(-7, 3)
+END

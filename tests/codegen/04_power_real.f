@@ -1,0 +1,3 @@
+PROGRAM P
+PRINT *, 2.0 ** -2
+END

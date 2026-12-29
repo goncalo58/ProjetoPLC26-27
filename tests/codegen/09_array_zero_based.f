@@ -1,0 +1,7 @@
+PROGRAM P
+INTEGER A(0:2)
+A(0) = 1
+A(1) = 2
+A(2) = 3
+PRINT *, A(0) + A(2)
+END

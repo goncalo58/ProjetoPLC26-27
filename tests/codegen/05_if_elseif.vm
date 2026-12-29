@@ -1,0 +1,31 @@
+pushi 0                      // gp[0]: N (INTEGER)
+
+start                        // PROGRAM P
+    read                         // linha 3
+    atoi
+    storeg 0
+    pushg 0
+    pushi 0
+    inf
+    jz p_else_2                  // linha 4
+    pushi 0
+    pushi 1
+    sub
+    writei
+    writeln                      // linha 5
+    jump p_endif_1
+p_else_2:
+    pushg 0
+    pushi 0
+    equal
+    jz p_else_3                  // linha 6
+    pushi 0
+    writei
+    writeln                      // linha 7
+    jump p_endif_1
+p_else_3:
+    pushi 1
+    writei
+    writeln                      // linha 9
+p_endif_1:
+stop

@@ -1,0 +1,20 @@
+// Sonda 2: divisão e resto de inteiros negativos (-7 / 2 e -7 mod 2)
+// Esperado se truncagem para zero (Fortran/C):
+//   -3
+//   -1
+// Alternativa se floor division (Python):
+//   -4
+//   1
+start
+    pushi -7
+    pushi 2
+    div
+    writei
+    writeln
+
+    pushi -7
+    pushi 2
+    mod
+    writei
+    writeln
+stop

@@ -1,13 +1,15 @@
-"""Interface de linha de comandos (CLI) do compilador Fortran 77.
+"""Interface de linha de comandos (CLI) do compilador Fortran 77 para EWVM.
 
-Suporta:
-- `--tokens` (Fase 1: Análise Léxica)
-- `--ast`    (Fase 2: Análise Sintática)
-- `--check`  (Fase 3: Análise Léxica + Sintática + Semântica)
+Pipeline completo:
+    lexer -> parser -> semântica -> geração de código EWVM -> escrita `.vm`
 
-As opções da Fase 4 (`-o`, `--ir`, `-O`) já estão estruturadas no `argparse`.
-O fluxo de compilação bloqueia o avanço para a Fase 4 se existir qualquer
-erro léxico, sintático ou semântico.
+Opções suportadas:
+- `--tokens`        (Fase 1: imprime tokens)
+- `--ast`           (Fase 2: imprime AST)
+- `--check`         (Fase 3: valida léxica, sintática e semântica)
+- `-o <saida.vm>`   (Fase 4: ficheiro `.vm` de saída; por omissão `<fonte>.vm`)
+- `--ir`            (Fase 4: imprime a lista de instruções simbólicas do Emitter)
+- `-O`              (Reservado para a fase futura de otimizações)
 """
 
 import argparse
@@ -20,7 +22,9 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from src.ast_nodes import dump
+from src.codegen import CodeGenError, generate_code
 from src.lexer import tokenize_with_diagnostics
+from src.optimizer import OptimizationStats, optimize_ast, optimize_ir
 from src.parser import parse
 from src.semantic import analyze_semantics
 
@@ -56,18 +60,18 @@ def build_arg_parser():
         "--output",
         type=Path,
         default=None,
-        help="(Fase 4) Ficheiro de saída de código EWVM (.vm).",
+        help="Ficheiro de saída de código EWVM (.vm). Por omissão: <fonte>.vm.",
     )
     parser.add_argument(
         "--ir",
         action="store_true",
-        help="(Fase 4) Imprime a representação intermédia gerada.",
+        help="Imprime a representação simbólica intermédia gerada pelo Emitter.",
     )
     parser.add_argument(
         "-O",
         "--optimize",
         action="store_true",
-        help="(Fase 4) Ativa otimizações de código.",
+        help="(Fase futura) Ativa otimizações de código.",
     )
     return parser
 
@@ -162,7 +166,6 @@ def run_semantic_check(source_path, emit_ok_message=True):
     parsed = parse(source)
     _print_parse_diagnostics(parsed)
 
-    # A análise semântica só executa se não houver erros léxicos/sintáticos.
     if parsed.lex_errors or parsed.syntax_errors or parsed.ast is None:
         return 1, None, None
 
@@ -184,6 +187,48 @@ def run_semantic_check(source_path, emit_ok_message=True):
     return 0, parsed.ast, sem
 
 
+def run_compile(source_path, output_path=None, print_ir=False, optimize=False):
+    """Executa o pipeline completo e escreve o ficheiro `.vm`."""
+    code, ast, sem = run_semantic_check(source_path, emit_ok_message=False)
+    if code != 0 or ast is None or sem is None:
+        return 1
+
+    stats = None
+    if optimize:
+        stats = OptimizationStats()
+        ast = optimize_ast(ast, stats)
+        sem = analyze_semantics(ast)
+
+    try:
+        emitter = generate_code(ast, sem)
+    except CodeGenError as err:
+        print(f"Erro de geração:\n  {err}", file=sys.stderr)
+        return 1
+
+    if optimize and stats is not None:
+        optimize_ir(emitter, stats)
+
+    if print_ir:
+        print(emitter.format_ir())
+
+    out_path = output_path if output_path is not None else source_path.with_suffix(".vm")
+    try:
+        out_path.write_text(emitter.to_vm(), encoding="utf-8")
+    except OSError as exc:
+        print(f"Erro ao escrever '{out_path}': {exc}", file=sys.stderr)
+        return 1
+
+    if optimize and stats is not None:
+        print(
+            f"Compilação otimizada concluída: {out_path} "
+            f"(RI: {stats.ir_instructions_before} -> {stats.ir_instructions_after} instruções, "
+            f"-{stats.ir_removed})"
+        )
+    else:
+        print(f"Compilação concluída com sucesso: {out_path}")
+    return 0
+
+
 def main(argv=None):
     """Ponto de entrada principal da CLI."""
     parser = build_arg_parser()
@@ -199,18 +244,12 @@ def main(argv=None):
         code, _ast, _sem = run_semantic_check(args.source, emit_ok_message=True)
         return code
 
-    # Fluxo normal de compilação: lexer -> parser -> semântica -> (Fase 4 futura).
-    # Bloqueia o avanço para a Fase 4 se existir qualquer erro nas fases 1-3.
-    code, _ast, _sem = run_semantic_check(args.source, emit_ok_message=False)
-    if code != 0:
-        return code
-
-    print(
-        "Fases 1 a 3 (Léxica, Sintática e Semântica) concluídas sem erros. "
-        "A Fase 4 (geração de código EWVM) ainda não está implementada.",
-        file=sys.stderr,
+    return run_compile(
+        args.source,
+        output_path=args.output,
+        print_ir=args.ir,
+        optimize=args.optimize,
     )
-    return 1
 
 
 if __name__ == "__main__":
