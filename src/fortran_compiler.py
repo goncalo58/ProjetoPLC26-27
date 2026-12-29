@@ -1,7 +1,13 @@
 """Interface de linha de comandos (CLI) do compilador Fortran 77.
 
-Suporta `--tokens` (Fase 1: Análise Léxica) e `--ast` (Fase 2: Análise Sintática).
-As opções das fases futuras (`-o`, `--ir`, `-O`) já estão estruturadas no `argparse`.
+Suporta:
+- `--tokens` (Fase 1: Análise Léxica)
+- `--ast`    (Fase 2: Análise Sintática)
+- `--check`  (Fase 3: Análise Léxica + Sintática + Semântica)
+
+As opções da Fase 4 (`-o`, `--ir`, `-O`) já estão estruturadas no `argparse`.
+O fluxo de compilação bloqueia o avanço para a Fase 4 se existir qualquer
+erro léxico, sintático ou semântico.
 """
 
 import argparse
@@ -16,6 +22,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 from src.ast_nodes import dump
 from src.lexer import tokenize_with_diagnostics
 from src.parser import parse
+from src.semantic import analyze_semantics
 
 
 def build_arg_parser():
@@ -40,22 +47,27 @@ def build_arg_parser():
         help="Executa análise léxica e sintática e imprime a AST.",
     )
     parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Executa análise léxica, sintática e semântica (sem gerar código).",
+    )
+    parser.add_argument(
         "-o",
         "--output",
         type=Path,
         default=None,
-        help="(Fases futuras) Ficheiro de saída de código EWVM (.vm).",
+        help="(Fase 4) Ficheiro de saída de código EWVM (.vm).",
     )
     parser.add_argument(
         "--ir",
         action="store_true",
-        help="(Fases futuras) Imprime a representação intermédia gerada.",
+        help="(Fase 4) Imprime a representação intermédia gerada.",
     )
     parser.add_argument(
         "-O",
         "--optimize",
         action="store_true",
-        help="(Fases futuras) Ativa otimizações de código.",
+        help="(Fase 4) Ativa otimizações de código.",
     )
     return parser
 
@@ -70,6 +82,30 @@ def _read_source(source_path):
     except (OSError, UnicodeDecodeError) as exc:
         print(f"Erro ao ler '{source_path}': {exc}", file=sys.stderr)
         return None
+
+
+def _print_parse_diagnostics(result):
+    """Imprime avisos e erros léxicos/sintáticos em stderr."""
+    if result.warnings:
+        print("Avisos:", file=sys.stderr)
+        for warn in result.warnings:
+            print(f"  {warn}", file=sys.stderr)
+
+    if result.lex_errors:
+        print("Erros léxicos:", file=sys.stderr)
+        for err in result.lex_errors:
+            print(f"  {err}", file=sys.stderr)
+
+    if result.syntax_errors:
+        if result.lex_errors:
+            print(
+                "\nErros sintáticos (nota: podem ser consequência dos erros léxicos acima):",
+                file=sys.stderr,
+            )
+        else:
+            print("Erros sintáticos:", file=sys.stderr)
+        for err in result.syntax_errors:
+            print(f"  {err}", file=sys.stderr)
 
 
 def run_lex_only(source_path):
@@ -107,27 +143,7 @@ def run_parse_only(source_path):
         return 1
 
     result = parse(source)
-
-    if result.warnings:
-        print("Avisos:", file=sys.stderr)
-        for warn in result.warnings:
-            print(f"  {warn}", file=sys.stderr)
-
-    if result.lex_errors:
-        print("Erros léxicos:", file=sys.stderr)
-        for err in result.lex_errors:
-            print(f"  {err}", file=sys.stderr)
-
-    if result.syntax_errors:
-        if result.lex_errors:
-            print(
-                "\nErros sintáticos (nota: podem ser consequência dos erros léxicos acima):",
-                file=sys.stderr,
-            )
-        else:
-            print("Erros sintáticos:", file=sys.stderr)
-        for err in result.syntax_errors:
-            print(f"  {err}", file=sys.stderr)
+    _print_parse_diagnostics(result)
 
     if result.lex_errors or result.syntax_errors:
         return 1
@@ -135,6 +151,37 @@ def run_parse_only(source_path):
     if result.ast is not None:
         print(dump(result.ast))
     return 0
+
+
+def run_semantic_check(source_path, emit_ok_message=True):
+    """Corre lexer -> parser -> semântica; devolve `(exit_code, ast, sem_result)`."""
+    source = _read_source(source_path)
+    if source is None:
+        return 1, None, None
+
+    parsed = parse(source)
+    _print_parse_diagnostics(parsed)
+
+    # A análise semântica só executa se não houver erros léxicos/sintáticos.
+    if parsed.lex_errors or parsed.syntax_errors or parsed.ast is None:
+        return 1, None, None
+
+    sem = analyze_semantics(parsed.ast)
+
+    if sem.warnings:
+        print("Avisos semânticos:", file=sys.stderr)
+        for warn in sem.warnings:
+            print(f"  {warn}", file=sys.stderr)
+
+    if sem.errors:
+        print("Erros semânticos:", file=sys.stderr)
+        for err in sem.errors:
+            print(f"  {err}", file=sys.stderr)
+        return 1, parsed.ast, sem
+
+    if emit_ok_message:
+        print(f"Análise semântica concluída sem erros: {source_path}")
+    return 0, parsed.ast, sem
 
 
 def main(argv=None):
@@ -148,9 +195,19 @@ def main(argv=None):
     if args.ast:
         return run_parse_only(args.source)
 
+    if args.check:
+        code, _ast, _sem = run_semantic_check(args.source, emit_ok_message=True)
+        return code
+
+    # Fluxo normal de compilação: lexer -> parser -> semântica -> (Fase 4 futura).
+    # Bloqueia o avanço para a Fase 4 se existir qualquer erro nas fases 1-3.
+    code, _ast, _sem = run_semantic_check(args.source, emit_ok_message=False)
+    if code != 0:
+        return code
+
     print(
-        "Aviso: apenas as Fases 1 e 2 (Léxica e Sintática) estão implementadas. "
-        "Utilize '--tokens' ou '--ast'.",
+        "Fases 1 a 3 (Léxica, Sintática e Semântica) concluídas sem erros. "
+        "A Fase 4 (geração de código EWVM) ainda não está implementada.",
         file=sys.stderr,
     )
     return 1

@@ -1,0 +1,4 @@
+SUBROUTINE S(X)
+      INTEGER X
+      REAL X
+      END

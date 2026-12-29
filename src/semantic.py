@@ -1,10 +1,17 @@
-"""Análise semântica para Fortran 77 (Fase 3).
+"""Analisador semântico para Fortran 77 (Fase 3).
 
-Percorre a AST do `parser.py` com `NodeVisitor`: constrói uma tabela de símbolos
-por unidade, valida tipos, labels, ciclos DO e chamadas a subprogramas.
+Percorre a AST produzida por `src/parser.py` com `NodeVisitor`: constrói a
+tabela de símbolos (`src/symbol_table.py`), valida tipos, labels, ciclos DO,
+arrays unidimensionais, constantes PARAMETER, chamadas a subprogramas e gera
+as anotações necessárias para a Fase 4 (geração de código EWVM).
 
-Decisão de projeto: todas as variáveis têm de ser declaradas (o enunciado pede a
-verificação de identificadores não declarados), mesmo sem IMPLICIT NONE.
+Decisões de projeto:
+- Declaração explícita obrigatória em todas as unidades (mesmo sem IMPLICIT NONE).
+- Ciclos `DO label` terminam obrigatoriamente em `CONTINUE` (requisito do enunciado).
+- `DOUBLE PRECISION` é tratado como tipo numérico equivalente a `REAL`.
+- Arrays são estritamente unidimensionais (`lower <= upper`, 1-based por omissão).
+- Anotações guardadas em `SemanticAnnotations` (indexadas por `id(nó)`), sem
+  mutar as dataclasses de `src/ast_nodes.py`.
 """
 
 from __future__ import annotations
@@ -13,59 +20,110 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from src.ast_nodes import (
-    ArrayOrCall, Assign, BinOp, Call, Continue, Declarator, DimensionDecl,
-    DoBlock, DoLoop, ElseIfBranch, Expr, Goto, IfBlock, ImplicitNone, IntLit,
-    LogicalIf, LogicalLit, NodeVisitor, ParameterDecl, Print, Program,
-    ProgramUnit, Read, RealLit, Return, Stmt, Stop, StringLit, UnaryOp, Var,
-    VarDecl, Write,
+    ASTNode,
+    ArrayOrCall,
+    Assign,
+    BinOp,
+    Call,
+    Continue,
+    Declarator,
+    DimensionDecl,
+    DoBlock,
+    DoLoop,
+    ElseIfBranch,
+    Expr,
+    Goto,
+    IfBlock,
+    ImplicitNone,
+    IntLit,
+    LogicalIf,
+    LogicalLit,
+    NodeVisitor,
+    ParameterDecl,
+    Print,
+    Program,
+    ProgramUnit,
+    Read,
+    RealLit,
+    Return,
+    Stmt,
+    Stop,
+    StringLit,
+    UnaryOp,
+    Var,
+    VarDecl,
+    Write,
 )
+from src.symbol_table import ProcedureInfo, Symbol, SymbolTable, UnitScope
 
 
 @dataclass
 class SemanticError:
+    """Erro ou aviso produzido durante a análise semântica."""
+
     line: int
     col: int
     message: str
-    severity: str = "ERROR"
+    severity: str = "ERROR"  # "ERROR" | "WARNING"
 
     def __str__(self) -> str:
         prefix = "Erro semântico" if self.severity == "ERROR" else "Aviso semântico"
-        return f"{prefix} (linha {self.line}, coluna {self.column}): {self.message}"
+        return f"{prefix} (linha {self.line}, coluna {self.col}): {self.message}"
 
     @property
     def column(self) -> int:
+        """Alias de compatibilidade com `LexError` e `SyntaxErrorInfo`."""
         return self.col
 
 
 @dataclass
-class Symbol:
-    name: str
-    kind: str  # "VAR" | "ARRAY" | "FUNCTION" | "PARAM"
-    dtype: str  # "INTEGER" | "REAL" | "LOGICAL" | "CHARACTER" | "UNKNOWN"
-    line: int
-    col: int
-    dims: list[tuple[Optional[int], int]] = field(default_factory=list)
-    is_param: bool = False  # constante PARAMETER
-    is_arg: bool = False  # argumento formal
-    typed: bool = True  # False se só apareceu em DIMENSION
+class SemanticAnnotations:
+    """Anotações produzidas pela Fase 3 para consumo direto na Fase 4 (EWVM).
 
+    Todas as chaves são `id(node)` dos nós da AST original, preservando a
+    imutabilidade da árvore construída na Fase 2.
+    """
 
-@dataclass
-class UnitScope:
-    kind: str
-    name: str
-    symbols: dict[str, Symbol] = field(default_factory=dict)
-    defined_labels: dict[int, int] = field(default_factory=dict)  # label -> linha
-    goto_targets: list[tuple[int, int, int]] = field(default_factory=list)
-    implicit_none: bool = False
+    # id(expr) -> "INTEGER" | "REAL" | "LOGICAL" | "CHARACTER" | "UNKNOWN"
+    expr_types: dict[int, str] = field(default_factory=dict)
+    # id(ArrayOrCall) -> ("ARRAY", Symbol) | ("FUNCTION", ProcedureInfo) | ("INTRINSIC", None)
+    resolved_calls: dict[int, tuple[str, Optional[Symbol | ProcedureInfo]]] = field(
+        default_factory=dict
+    )
+    # id(node) -> Symbol resolvido (para Var, alvo de Assign/Read e variável de DO)
+    resolved_symbols: dict[int, Symbol] = field(default_factory=dict)
+    # id(expr) -> (tipo_origem, tipo_destino), ex.: ("INTEGER", "REAL") ou ("REAL", "INTEGER")
+    implicit_conversions: dict[int, tuple[str, str]] = field(default_factory=dict)
+
+    def get_expr_type(self, node: ASTNode) -> Optional[str]:
+        """Devolve o tipo anotado para a expressão `node`, ou None."""
+        return self.expr_types.get(id(node))
+
+    def get_resolved_call(
+        self, node: ArrayOrCall
+    ) -> Optional[tuple[str, Optional[Symbol | ProcedureInfo]]]:
+        """Devolve `(categoria, alvo)` para um nó `ArrayOrCall`, ou None."""
+        return self.resolved_calls.get(id(node))
+
+    def get_symbol(self, node: ASTNode) -> Optional[Symbol]:
+        """Devolve o `Symbol` resolvido para `node`, ou None."""
+        return self.resolved_symbols.get(id(node))
+
+    def get_conversion(self, node: Expr) -> Optional[tuple[str, str]]:
+        """Devolve `(origem, destino)` se `node` requer conversão implícita, ou None."""
+        return self.implicit_conversions.get(id(node))
 
 
 @dataclass
 class SemanticResult:
+    """Resultado completo da análise semântica."""
+
     ok: bool
     errors: list[SemanticError] = field(default_factory=list)
     warnings: list[SemanticError] = field(default_factory=list)
     scopes: dict[str, UnitScope] = field(default_factory=dict)
+    procedures: dict[str, ProcedureInfo] = field(default_factory=dict)
+    annotations: SemanticAnnotations = field(default_factory=SemanticAnnotations)
 
 
 ARITH_OPS = {"+", "-", "*", "/", "**"}
@@ -73,8 +131,8 @@ REL_OPS = {".EQ.", ".NE.", ".LT.", ".LE.", ".GT.", ".GE."}
 LOGIC_BIN_OPS = {".AND.", ".OR.", ".EQV.", ".NEQV."}
 NUMERIC = ("INTEGER", "REAL")
 
-# nome -> (mínimo de args, máximo de args, tipo do resultado; None = o dos args)
-INTRINSICS = {
+# nome -> (mínimo de args, máximo de args, tipo de retorno; None = tipo promovido dos args)
+INTRINSICS: dict[str, tuple[int, int, Optional[str]]] = {
     "MOD": (2, 2, None),
     "ABS": (1, 1, None),
     "MAX": (2, 99, None),
@@ -83,18 +141,26 @@ INTRINSICS = {
     "INT": (1, 1, "INTEGER"),
     "INTEGER": (1, 1, "INTEGER"),
     "REAL": (1, 1, "REAL"),
+    "FLOAT": (1, 1, "REAL"),
 }
 
 
+def _normalize_dtype(type_name: str) -> str:
+    """Normaliza `DOUBLE PRECISION` para `REAL` na verificação de tipos."""
+    if type_name == "DOUBLE PRECISION":
+        return "REAL"
+    return type_name
+
+
 class SemanticAnalyzer(NodeVisitor):
-    """Analisador semântico baseado em `NodeVisitor`."""
+    """Verificador semântico baseado em `NodeVisitor` (sem estado global)."""
 
     def __init__(self) -> None:
         self.errors: list[SemanticError] = []
         self.warnings: list[SemanticError] = []
-        self.scopes: dict[str, UnitScope] = {}
+        self.symtab = SymbolTable()
+        self.annotations = SemanticAnnotations()
         self.current_scope: Optional[UnitScope] = None
-        self.procedures: dict[str, ProgramUnit] = {}  # nome -> unidade
 
     def _add_error(self, line: int, col: int, msg: str) -> None:
         self.errors.append(SemanticError(line, col, msg, "ERROR"))
@@ -104,34 +170,122 @@ class SemanticAnalyzer(NodeVisitor):
 
     @staticmethod
     def _implicit_dtype(name: str) -> str:
+        """Regra clássica I-N (usada apenas como fallback para cabeçalhos sem tipo)."""
         return "INTEGER" if name and name[0] in "IJKLMN" else "REAL"
 
     def analyze(self, program: Program) -> SemanticResult:
+        """Executa a análise semântica em duas passagens sobre `program`."""
         self.errors.clear()
         self.warnings.clear()
-        self.scopes.clear()
+        self.symtab = SymbolTable()
+        self.annotations = SemanticAnnotations()
         self.current_scope = None
-        self.procedures.clear()
 
-        # Primeira passagem: recolher os subprogramas (podem ser usados antes).
-        names: set[str] = set()
+        # 1.ª passagem: recolher subprogramas globais e detetar unidades duplicadas.
+        seen_units: set[str] = set()
         for unit in program.units:
-            if unit.name in names:
-                self._add_error(unit.line, unit.col, f"unidade '{unit.name}' definida mais do que uma vez.")
-            names.add(unit.name)
-            if unit.kind in ("SUBROUTINE", "FUNCTION"):
-                self.procedures[unit.name] = unit
+            if unit.name in seen_units:
+                self._add_error(
+                    unit.line,
+                    unit.col,
+                    f"unidade '{unit.name}' definida mais do que uma vez.",
+                )
+            seen_units.add(unit.name)
 
+            if unit.kind in ("SUBROUTINE", "FUNCTION"):
+                param_types = {p: self._decl_info(unit, p) for p in unit.params}
+                ret_type = self._return_type(unit) if unit.kind == "FUNCTION" else None
+                self.symtab.add_procedure(
+                    ProcedureInfo(
+                        name=unit.name,
+                        kind=unit.kind,
+                        params=list(unit.params),
+                        param_types=param_types,
+                        return_type=ret_type,
+                        line=unit.line,
+                        col=unit.col,
+                    )
+                )
+
+        # 2.ª passagem: validar cada unidade de programa e preencher anotações.
         self.visit(program)
+
         return SemanticResult(
             ok=not self.errors,
             errors=list(self.errors),
             warnings=list(self.warnings),
-            scopes=dict(self.scopes),
+            scopes=dict(self.symtab.scopes),
+            procedures=dict(self.symtab.procedures),
+            annotations=self.annotations,
         )
 
     # ------------------------------------------------------------------
-    # Unidades, blocos e labels
+    # Utilitários de labels e avaliação de constantes
+    # ------------------------------------------------------------------
+
+    def _register_label(self, label: Optional[int], line: int, col: int) -> None:
+        """Regista um label na unidade atual, reportando duplicados."""
+        if label is None or self.current_scope is None:
+            return
+        labels = self.current_scope.defined_labels
+        if label in labels:
+            self._add_error(
+                line,
+                col,
+                f"label {label} duplicado (já definido na linha {labels[label]}).",
+            )
+        else:
+            labels[label] = line
+
+    def _eval_const(self, expr: Expr) -> Optional[int | float | bool | str]:
+        """Avalia uma expressão constante em tempo de compilação (ou None)."""
+        if isinstance(expr, (IntLit, RealLit, LogicalLit, StringLit)):
+            return expr.value
+        if isinstance(expr, Var) and self.current_scope is not None:
+            sym = self.current_scope.lookup(expr.name)
+            if sym is not None and sym.is_param:
+                return sym.const_value
+            return None
+        if isinstance(expr, UnaryOp):
+            val = self._eval_const(expr.operand)
+            if val is None:
+                return None
+            if expr.op == "+" and isinstance(val, (int, float)) and not isinstance(val, bool):
+                return +val
+            if expr.op == "-" and isinstance(val, (int, float)) and not isinstance(val, bool):
+                return -val
+            if expr.op == ".NOT." and isinstance(val, bool):
+                return not val
+            return None
+        if isinstance(expr, BinOp):
+            lv = self._eval_const(expr.left)
+            rv = self._eval_const(expr.right)
+            if lv is None or rv is None:
+                return None
+            if isinstance(lv, bool) or isinstance(rv, bool):
+                return None
+            if isinstance(lv, (int, float)) and isinstance(rv, (int, float)):
+                if expr.op == "+":
+                    return lv + rv
+                if expr.op == "-":
+                    return lv - rv
+                if expr.op == "*":
+                    return lv * rv
+                if expr.op == "/":
+                    if rv == 0:
+                        return None
+                    if isinstance(lv, int) and isinstance(rv, int):
+                        return int(lv / rv)  # truncagem em direção a zero (F77)
+                    return lv / rv
+                if expr.op == "**":
+                    try:
+                        return lv ** rv
+                    except (ZeroDivisionError, OverflowError, ValueError):
+                        return None
+        return None
+
+    # ------------------------------------------------------------------
+    # Unidades, blocos e controlo de fluxo
     # ------------------------------------------------------------------
 
     def visit_Program(self, node: Program) -> None:
@@ -140,41 +294,81 @@ class SemanticAnalyzer(NodeVisitor):
 
     def visit_ProgramUnit(self, node: ProgramUnit) -> None:
         scope = UnitScope(kind=node.kind, name=node.name)
-        self.scopes[node.name] = scope
+        self.symtab.add_scope(scope)
         self.current_scope = scope
 
         for param in node.params:
-            scope.symbols[param] = Symbol(
-                param, "PARAM", self._implicit_dtype(param), node.line, node.col, is_arg=True
+            if scope.lookup(param) is not None:
+                self._add_error(
+                    node.line,
+                    node.col,
+                    f"parâmetro formal '{param}' duplicado em '{node.name}'.",
+                )
+                continue
+            scope.define(
+                Symbol(
+                    name=param,
+                    kind="PARAM",
+                    dtype=self._implicit_dtype(param),
+                    line=node.line,
+                    col=node.col,
+                    is_arg=True,
+                    typed=False,
+                )
             )
+
         if node.kind == "FUNCTION":
-            scope.symbols[node.name] = Symbol(
-                node.name, "FUNCTION", self._return_type(node), node.line, node.col
+            has_header_type = node.return_type is not None
+            scope.define(
+                Symbol(
+                    name=node.name,
+                    kind="FUNCTION",
+                    dtype=self._return_type(node),
+                    line=node.line,
+                    col=node.col,
+                    typed=has_header_type,
+                )
             )
 
         for decl in node.decls:
             self.visit(decl)
 
         self._visit_block(node.body)
-        if node.end_label is not None:
-            scope.defined_labels[node.end_label] = node.line
+        self._register_label(node.end_label, node.line, node.col)
 
         for target, line, col in scope.goto_targets:
             if target not in scope.defined_labels:
                 self._add_error(line, col, f"GOTO para label inexistente {target}.")
+
+        if node.kind == "FUNCTION" and not scope.assigned_return:
+            self._add_error(
+                node.line,
+                node.col,
+                f"a função '{node.name}' nunca atribui um valor de retorno ao seu nome.",
+            )
+
         self.current_scope = None
 
     def _visit_block(self, stmts: list[Stmt]) -> None:
         """Visita uma lista de instruções e emparelha cada DO com o seu CONTINUE."""
         open_dos: list[DoLoop] = []
         for stmt in stmts:
-            self._visit_stmt_with_label(stmt)
+            self._register_label(stmt.label, stmt.line, stmt.col)
+            self.visit(stmt)
 
             if stmt.label is not None and any(d.end_label == stmt.label for d in open_dos):
                 if not isinstance(stmt, Continue):
-                    self._add_error(stmt.line, stmt.col, f"o ciclo DO {stmt.label} tem de terminar num CONTINUE.")
+                    self._add_error(
+                        stmt.line,
+                        stmt.col,
+                        f"o ciclo DO {stmt.label} tem de terminar num CONTINUE (restrição do subconjunto).",
+                    )
                 if open_dos[-1].end_label != stmt.label:
-                    self._add_error(stmt.line, stmt.col, f"ciclos DO mal aninhados no label {stmt.label}.")
+                    self._add_error(
+                        stmt.line,
+                        stmt.col,
+                        f"ciclos DO mal aninhados no label {stmt.label}.",
+                    )
                 open_dos = [d for d in open_dos if d.end_label != stmt.label]
 
             if isinstance(stmt, DoLoop):
@@ -182,118 +376,268 @@ class SemanticAnalyzer(NodeVisitor):
 
         for do in open_dos:
             self._add_error(
-                do.line, do.col,
+                do.line,
+                do.col,
                 f"ciclo DO sem 'CONTINUE' com o label {do.end_label} depois dele, no mesmo bloco.",
             )
-
-    def _visit_stmt_with_label(self, stmt: Stmt) -> None:
-        assert self.current_scope is not None
-        if stmt.label is not None:
-            labels = self.current_scope.defined_labels
-            if stmt.label in labels:
-                self._add_error(
-                    stmt.line, stmt.col,
-                    f"label {stmt.label} duplicado (já definido na linha {labels[stmt.label]}).",
-                )
-            else:
-                labels[stmt.label] = stmt.line
-        self.visit(stmt)
 
     # ------------------------------------------------------------------
     # Declarações
     # ------------------------------------------------------------------
 
     def visit_ImplicitNone(self, node: ImplicitNone) -> None:
-        self.current_scope.implicit_none = True
+        # Declaração explícita já é obrigatória em todas as unidades; aceite como no-op.
+        pass
+
+    def _validate_dims(self, decl: Declarator) -> list[tuple[int, int]]:
+        """Valida dimensões de array (1D obrigatório, lower <= upper) e devolve [(lower, upper)]."""
+        if len(decl.dims) > 1:
+            self._add_error(
+                decl.line,
+                decl.col,
+                f"array '{decl.name}' tem {len(decl.dims)} dimensões; apenas arrays unidimensionais são suportados.",
+            )
+        dims: list[tuple[int, int]] = []
+        for d in decl.dims:
+            lower = d.lower if d.lower is not None else 1
+            upper = d.upper
+            if lower > upper:
+                self._add_error(
+                    d.line,
+                    d.col,
+                    f"limites inválidos no array '{decl.name}': limite inferior ({lower}) > limite superior ({upper}).",
+                )
+            dims.append((lower, upper))
+        return dims
+
+    def _check_shadowing(self, name: str, line: int, col: int) -> None:
+        """Emite aviso se uma declaração local sombreia intrínseca ou subprograma."""
+        assert self.current_scope is not None
+        if name in INTRINSICS:
+            self._add_warning(
+                line,
+                col,
+                f"declaração local '{name}' sombreia a função intrínseca '{name}'.",
+            )
+            return
+        proc = self.symtab.get_procedure(name)
+        if proc is not None and name != self.current_scope.name:
+            if proc.kind == "SUBROUTINE":
+                self._add_warning(
+                    line,
+                    col,
+                    f"declaração local '{name}' sombreia a subrotina '{name}'.",
+                )
 
     def visit_VarDecl(self, node: VarDecl) -> None:
+        dtype = _normalize_dtype(node.type_spec.name)
         for decl in node.declarators:
-            self._register_declarator(decl, node.type_spec.name)
+            self._register_declarator(decl, dtype)
 
     def visit_DimensionDecl(self, node: DimensionDecl) -> None:
-        symbols = self.current_scope.symbols
+        assert self.current_scope is not None
         for decl in node.declarators:
-            dims = [(d.lower, d.upper) for d in decl.dims]
-            sym = symbols.get(decl.name)
+            dims = self._validate_dims(decl)
+            sym = self.current_scope.lookup(decl.name)
             if sym is None:
-                symbols[decl.name] = Symbol(
-                    decl.name, "ARRAY", self._implicit_dtype(decl.name),
-                    decl.line, decl.col, dims, typed=False,
+                self._check_shadowing(decl.name, decl.line, decl.col)
+                self.current_scope.define(
+                    Symbol(
+                        name=decl.name,
+                        kind="ARRAY",
+                        dtype=self._implicit_dtype(decl.name),
+                        line=decl.line,
+                        col=decl.col,
+                        dims=dims,
+                        typed=False,
+                    )
                 )
             elif sym.dims:
-                self._add_error(decl.line, decl.col, f"array '{decl.name}' dimensionado duas vezes.")
+                self._add_error(
+                    decl.line,
+                    decl.col,
+                    f"array '{decl.name}' dimensionado duas vezes.",
+                )
+            elif sym.is_param:
+                self._add_error(
+                    decl.line,
+                    decl.col,
+                    f"constante PARAMETER '{decl.name}' não pode ser dimensionada como array.",
+                )
             else:
-                sym.kind, sym.dims = "ARRAY", dims
+                sym.kind = "ARRAY"
+                sym.dims = dims
 
     def _register_declarator(self, decl: Declarator, dtype: str) -> None:
-        symbols = self.current_scope.symbols
-        dims = [(d.lower, d.upper) for d in decl.dims]
-        sym = symbols.get(decl.name)
+        assert self.current_scope is not None
+        dims = self._validate_dims(decl) if decl.dims else []
+        sym = self.current_scope.lookup(decl.name)
 
         if sym is None:
+            self._check_shadowing(decl.name, decl.line, decl.col)
             kind = "ARRAY" if dims else "VAR"
-            symbols[decl.name] = Symbol(decl.name, kind, dtype, decl.line, decl.col, dims)
-        elif sym.kind == "PARAM" or (sym.kind == "ARRAY" and not sym.typed and not dims):
-            sym.dtype, sym.typed = dtype, True
-            if dims:
-                sym.kind, sym.dims = "ARRAY", dims
-        elif sym.kind == "FUNCTION":
+            self.current_scope.define(
+                Symbol(
+                    name=decl.name,
+                    kind=kind,
+                    dtype=dtype,
+                    line=decl.line,
+                    col=decl.col,
+                    dims=dims,
+                    typed=True,
+                )
+            )
+            return
+
+        if not sym.typed and sym.kind == "PARAM":
             sym.dtype = dtype
+            sym.typed = True
+            if dims:
+                sym.kind = "ARRAY"
+                sym.dims = dims
+        elif not sym.typed and sym.kind == "ARRAY" and not dims:
+            sym.dtype = dtype
+            sym.typed = True
+        elif not sym.typed and sym.kind == "FUNCTION" and not dims:
+            sym.dtype = dtype
+            sym.typed = True
         else:
             self._add_error(
-                decl.line, decl.col,
+                decl.line,
+                decl.col,
                 f"identificador '{decl.name}' redeclarado (já declarado na linha {sym.line}).",
             )
 
     def visit_ParameterDecl(self, node: ParameterDecl) -> None:
+        assert self.current_scope is not None
         for item in node.items:
             val_type = self.visit_expr(item.value)
-            sym = self.current_scope.symbols.get(item.name)
-            if sym is not None and (sym.is_param or sym.dims):
-                self._add_error(item.line, item.col, f"identificador '{item.name}' redeclarado.")
+            const_val = self._eval_const(item.value)
+            sym = self.current_scope.lookup(item.name)
+
+            if sym is not None and (sym.is_param or sym.dims or sym.is_arg):
+                self._add_error(
+                    item.line,
+                    item.col,
+                    f"identificador '{item.name}' redeclarado (já declarado na linha {sym.line}).",
+                )
                 continue
-            dtype = sym.dtype if sym else val_type
-            self.current_scope.symbols[item.name] = Symbol(
-                item.name, "VAR", dtype, item.line, item.col, is_param=True
+
+            if sym is not None:
+                self._check_assign_types(sym.dtype, val_type, item.line, item.col, item.value)
+                dtype = sym.dtype
+            else:
+                self._check_shadowing(item.name, item.line, item.col)
+                dtype = val_type
+
+            self.current_scope.define(
+                Symbol(
+                    name=item.name,
+                    kind="CONSTANT",
+                    dtype=dtype,
+                    line=item.line,
+                    col=item.col,
+                    is_param=True,
+                    typed=True,
+                    const_value=const_val,
+                )
             )
 
     # ------------------------------------------------------------------
-    # Instruções
+    # Instruções executáveis
     # ------------------------------------------------------------------
 
     def visit_Assign(self, node: Assign) -> None:
+        assert self.current_scope is not None
         val_type = self.visit_expr(node.value)
         target = node.target
+
         if isinstance(target, ArrayOrCall):
             sym = self._ensure_symbol(target.name, target.line, target.col)
+            if sym.dtype == "UNKNOWN":
+                return
             if sym.kind != "ARRAY":
                 self._add_error(target.line, target.col, f"'{target.name}' não é um array.")
                 return
-        target_type = self.visit_expr(target)
-        sym = self.current_scope.symbols[target.name]
-        if sym.is_param:
-            self._add_error(node.line, node.col, f"não é permitido atribuir a uma constante PARAMETER: '{sym.name}'.")
-        self._check_assign_types(target_type, val_type, node.line, node.col)
+            target_type = self.visit_expr(target)
+            self.annotations.resolved_symbols[id(target)] = sym
+        else:
+            assert isinstance(target, Var)
+            proc = self.symtab.get_procedure(target.name)
+            if proc is not None and target.name != self.current_scope.name:
+                self._add_error(
+                    node.line,
+                    node.col,
+                    f"não é permitido atribuir ao nome do subprograma '{target.name}' fora do seu corpo.",
+                )
+                return
 
-    def _check_assign_types(self, target_type: str, val_type: str, line: int, col: int) -> None:
+            sym = self._ensure_symbol(target.name, target.line, target.col)
+            self.annotations.resolved_symbols[id(target)] = sym
+            self.annotations.expr_types[id(target)] = sym.dtype
+            if sym.kind == "ARRAY":
+                self._add_error(target.line, target.col, f"array '{target.name}' usado sem índice.")
+                return
+            target_type = sym.dtype
+
+            if self.current_scope.kind == "FUNCTION" and target.name == self.current_scope.name:
+                self.current_scope.assigned_return = True
+
+        if sym.is_param:
+            self._add_error(
+                node.line,
+                node.col,
+                f"não é permitido atribuir a uma constante PARAMETER: '{sym.name}'.",
+            )
+            return
+
+        self._check_assign_types(target_type, val_type, node.line, node.col, node.value)
+
+    def _check_assign_types(
+        self,
+        target_type: str,
+        val_type: str,
+        line: int,
+        col: int,
+        value_node: Optional[Expr] = None,
+    ) -> None:
         if "UNKNOWN" in (target_type, val_type) or target_type == val_type:
             return
-        if target_type in NUMERIC and val_type in NUMERIC:
-            self._add_warning(line, col, f"conversão implícita de {val_type} para {target_type}.")
+        if target_type == "REAL" and val_type == "INTEGER":
+            if value_node is not None:
+                self.annotations.implicit_conversions[id(value_node)] = ("INTEGER", "REAL")
+            return
+        if target_type == "INTEGER" and val_type == "REAL":
+            if value_node is not None:
+                self.annotations.implicit_conversions[id(value_node)] = ("REAL", "INTEGER")
+            self._add_warning(
+                line,
+                col,
+                "conversão implícita de REAL para INTEGER (possível perda de precisão por truncagem).",
+            )
             return
         self._add_error(line, col, f"não é possível atribuir {val_type} a {target_type}.")
 
     def _check_condition(self, cond: Expr) -> None:
         cond_type = self.visit_expr(cond)
         if cond_type not in ("LOGICAL", "UNKNOWN"):
-            self._add_error(cond.line, cond.col, f"condição de IF deve ser LOGICAL, obteve {cond_type}.")
+            self._add_error(
+                cond.line,
+                cond.col,
+                f"condição de IF deve ser LOGICAL, obteve {cond_type}.",
+            )
 
     def visit_IfBlock(self, node: IfBlock) -> None:
         self._check_condition(node.cond)
         self._visit_block(node.then_body)
         for branch in node.elseifs:
+            self._register_label(branch.label, branch.line, branch.col)
             self.visit(branch)
+        if node.else_label is not None:
+            self._register_label(node.else_label, node.line, node.col)
         self._visit_block(node.else_body)
+        if node.endif_label is not None:
+            self._register_label(node.endif_label, node.line, node.col)
 
     def visit_ElseIfBranch(self, node: ElseIfBranch) -> None:
         self._check_condition(node.cond)
@@ -305,13 +649,29 @@ class SemanticAnalyzer(NodeVisitor):
 
     def _check_do_header(self, node: DoLoop | DoBlock) -> None:
         var = self._ensure_symbol(node.var, node.line, node.col)
-        if var.dtype != "INTEGER" or var.dims:
-            self._add_error(node.line, node.col, f"a variável do ciclo DO '{node.var}' deve ser INTEGER escalar.")
+        self.annotations.resolved_symbols[id(node)] = var
+        if var.is_param:
+            self._add_error(
+                node.line,
+                node.col,
+                f"constante PARAMETER '{node.var}' não pode ser variável de controlo de ciclo DO.",
+            )
+        elif var.dtype != "UNKNOWN" and (var.dtype != "INTEGER" or var.dims):
+            self._add_error(
+                node.line,
+                node.col,
+                f"a variável do ciclo DO '{node.var}' deve ser INTEGER escalar.",
+            )
+
         for bound in (node.start, node.stop, node.step):
             if bound is not None:
                 btype = self.visit_expr(bound)
                 if btype not in ("INTEGER", "UNKNOWN"):
-                    self._add_error(bound.line, bound.col, f"limite de ciclo DO deve ser INTEGER, obteve {btype}.")
+                    self._add_error(
+                        bound.line,
+                        bound.col,
+                        f"limite de ciclo DO deve ser INTEGER, obteve {btype}.",
+                    )
 
     def visit_DoLoop(self, node: DoLoop) -> None:
         self._check_do_header(node)
@@ -319,28 +679,44 @@ class SemanticAnalyzer(NodeVisitor):
     def visit_DoBlock(self, node: DoBlock) -> None:
         self._check_do_header(node)
         self._visit_block(node.body)
+        if node.enddo_label is not None:
+            self._register_label(node.enddo_label, node.line, node.col)
 
     def visit_Goto(self, node: Goto) -> None:
+        assert self.current_scope is not None
         self.current_scope.goto_targets.append((node.target, node.line, node.col))
 
     def visit_Call(self, node: Call) -> None:
-        unit = self.procedures.get(node.name)
-        if unit is None or unit.kind != "SUBROUTINE":
-            why = "não está definida" if unit is None else "é uma FUNCTION, não se invoca com CALL"
+        proc = self.symtab.get_procedure(node.name)
+        if proc is None or proc.kind != "SUBROUTINE":
+            why = "não está definida" if proc is None else "é uma FUNCTION, não se invoca com CALL"
             self._add_error(node.line, node.col, f"CALL inválido: '{node.name}' {why}.")
             for arg in node.args:
                 self._visit_allowing_array(arg)
             return
-        self._check_args(unit, node.args, node.line, node.col)
+        self._check_args(proc, node.args, node.line, node.col)
 
     def visit_Read(self, node: Read) -> None:
         for item in node.items:
             if isinstance(item, ArrayOrCall):
                 sym = self._ensure_symbol(item.name, item.line, item.col)
+                if sym.dtype == "UNKNOWN":
+                    continue
                 if sym.kind != "ARRAY":
                     self._add_error(item.line, item.col, f"'{item.name}' não é um array.")
                     continue
-            self._visit_allowing_array(item)
+                self.visit_expr(item)
+                self.annotations.resolved_symbols[id(item)] = sym
+            elif isinstance(item, Var):
+                sym = self._ensure_symbol(item.name, item.line, item.col)
+                self.annotations.resolved_symbols[id(item)] = sym
+                self.annotations.expr_types[id(item)] = sym.dtype
+                if sym.is_param:
+                    self._add_error(
+                        item.line,
+                        item.col,
+                        f"não é permitido ler (READ) para a constante PARAMETER '{sym.name}'.",
+                    )
 
     def visit_Print(self, node: Print) -> None:
         for item in node.items:
@@ -354,7 +730,13 @@ class SemanticAnalyzer(NodeVisitor):
         pass
 
     def visit_Return(self, node: Return) -> None:
-        pass
+        assert self.current_scope is not None
+        if self.current_scope.kind == "PROGRAM":
+            self._add_warning(
+                node.line,
+                node.col,
+                "instrução RETURN no programa principal (use STOP ou END).",
+            )
 
     def visit_Stop(self, node: Stop) -> None:
         pass
@@ -364,15 +746,17 @@ class SemanticAnalyzer(NodeVisitor):
     # ------------------------------------------------------------------
 
     def _ensure_symbol(self, name: str, line: int, col: int) -> Symbol:
-        symbols = self.current_scope.symbols
-        if name not in symbols:
+        """Obtém o símbolo no âmbito atual ou regista-o como UNKNOWN (sem cascatas)."""
+        assert self.current_scope is not None
+        sym = self.current_scope.lookup(name)
+        if sym is None:
             self._add_error(line, col, f"identificador '{name}' não declarado.")
-            # Regista-o para não repetir o mesmo erro.
-            symbols[name] = Symbol(name, "VAR", self._implicit_dtype(name), line, col)
-        return symbols[name]
+            sym = Symbol(name=name, kind="VAR", dtype="UNKNOWN", line=line, col=col, typed=False)
+            self.current_scope.define(sym)
+        return sym
 
     def _decl_info(self, unit: ProgramUnit, name: str) -> tuple[str, bool]:
-        """(tipo, é_array) de um nome segundo as declarações de `unit`."""
+        """Devolve `(dtype, is_array)` de um nome segundo as declarações de `unit`."""
         dtype, is_array = self._implicit_dtype(name), False
         for decl in unit.decls:
             if isinstance(decl, (VarDecl, DimensionDecl)):
@@ -380,37 +764,61 @@ class SemanticAnalyzer(NodeVisitor):
                     if d.name == name:
                         is_array = is_array or bool(d.dims)
                         if isinstance(decl, VarDecl):
-                            dtype = decl.type_spec.name
+                            dtype = _normalize_dtype(decl.type_spec.name)
         return dtype, is_array
 
     def _return_type(self, unit: ProgramUnit) -> str:
-        if unit.return_type:
-            return unit.return_type.name
+        if unit.return_type is not None:
+            return _normalize_dtype(unit.return_type.name)
         return self._decl_info(unit, unit.name)[0]
 
     def _visit_allowing_array(self, expr: Expr) -> str:
-        """Como `visit_expr`, mas aceita o nome de um array inteiro."""
+        """Como `visit_expr`, mas aceita o nome de um array inteiro (I/O e argumentos)."""
         if isinstance(expr, Var):
             sym = self._ensure_symbol(expr.name, expr.line, expr.col)
+            self.annotations.resolved_symbols[id(expr)] = sym
+            self.annotations.expr_types[id(expr)] = sym.dtype
             return sym.dtype
         return self.visit_expr(expr)
 
-    def _check_args(self, unit: ProgramUnit, args: list[Expr], line: int, col: int) -> None:
+    def _check_args(self, proc: ProcedureInfo, args: list[Expr], line: int, col: int) -> None:
+        assert self.current_scope is not None
         types = [self._visit_allowing_array(a) for a in args]
-        if len(args) != len(unit.params):
-            self._add_error(line, col, f"'{unit.name}' espera {len(unit.params)} argumento(s), recebeu {len(args)}.")
+        if len(args) != len(proc.params):
+            self._add_error(
+                line,
+                col,
+                f"'{proc.name}' espera {len(proc.params)} argumento(s), recebeu {len(args)}.",
+            )
             return
-        for i, (param, arg, atype) in enumerate(zip(unit.params, args, types), start=1):
-            ptype, parray = self._decl_info(unit, param)
-            sym = self.current_scope.symbols.get(arg.name) if isinstance(arg, (Var, ArrayOrCall)) else None
+
+        for i, (param, arg, atype) in enumerate(zip(proc.params, args, types), start=1):
+            ptype, parray = proc.param_types[param]
+            sym = self.current_scope.lookup(arg.name) if isinstance(arg, (Var, ArrayOrCall)) else None
             is_array = isinstance(arg, Var) and sym is not None and sym.kind == "ARRAY"
-            element = isinstance(arg, ArrayOrCall) and sym is not None and sym.kind == "ARRAY"
-            if atype != "UNKNOWN" and atype != ptype:
-                self._add_error(arg.line, arg.col, f"argumento {i} de '{unit.name}': esperava {ptype}, recebeu {atype}.")
-            elif is_array and not parray or parray and not (is_array or element):
-                self._add_error(arg.line, arg.col, f"argumento {i} de '{unit.name}': array e escalar não combinam.")
+            is_element = isinstance(arg, ArrayOrCall) and sym is not None and sym.kind == "ARRAY"
+            if atype == "UNKNOWN":
+                continue
+            if atype != ptype:
+                self._add_error(
+                    arg.line,
+                    arg.col,
+                    f"argumento {i} de '{proc.name}': esperava {ptype}, recebeu {atype}.",
+                )
+            elif (is_array and not parray) or (parray and not (is_array or is_element)):
+                self._add_error(
+                    arg.line,
+                    arg.col,
+                    f"argumento {i} de '{proc.name}': array e escalar não combinam.",
+                )
 
     def visit_expr(self, expr: Expr) -> str:
+        """Valida `expr`, regista o tipo em `annotations.expr_types` e devolve-o."""
+        dtype = self._eval_expr_type(expr)
+        self.annotations.expr_types[id(expr)] = dtype
+        return dtype
+
+    def _eval_expr_type(self, expr: Expr) -> str:
         if isinstance(expr, IntLit):
             return "INTEGER"
         if isinstance(expr, RealLit):
@@ -421,17 +829,30 @@ class SemanticAnalyzer(NodeVisitor):
             return "CHARACTER"
         if isinstance(expr, Var):
             sym = self._ensure_symbol(expr.name, expr.line, expr.col)
+            self.annotations.resolved_symbols[id(expr)] = sym
             if sym.kind == "ARRAY":
                 self._add_error(expr.line, expr.col, f"array '{expr.name}' usado sem índice.")
+                return "UNKNOWN"
             return sym.dtype
         if isinstance(expr, UnaryOp):
             op_type = self.visit_expr(expr.operand)
+            if op_type == "UNKNOWN":
+                return "UNKNOWN"
             if expr.op == ".NOT.":
-                if op_type not in ("LOGICAL", "UNKNOWN"):
-                    self._add_error(expr.line, expr.col, f"operador .NOT. exige LOGICAL, obteve {op_type}.")
+                if op_type != "LOGICAL":
+                    self._add_error(
+                        expr.line,
+                        expr.col,
+                        f"operador .NOT. exige LOGICAL, obteve {op_type}.",
+                    )
+                    return "UNKNOWN"
                 return "LOGICAL"
-            if op_type not in (*NUMERIC, "UNKNOWN"):
-                self._add_error(expr.line, expr.col, f"operador unário '{expr.op}' exige tipo numérico.")
+            if op_type not in NUMERIC:
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"operador unário '{expr.op}' exige tipo numérico, obteve {op_type}.",
+                )
                 return "UNKNOWN"
             return op_type
         if isinstance(expr, BinOp):
@@ -440,64 +861,157 @@ class SemanticAnalyzer(NodeVisitor):
             return self._visit_array_or_call(expr)
         return "UNKNOWN"
 
+    def _mark_mixed_numeric_promotion(self, left: Expr, right: Expr, lt: str, rt: str) -> None:
+        """Anota a conversão implícita INTEGER -> REAL quando os operandos são mistos."""
+        if lt == "INTEGER" and rt == "REAL":
+            self.annotations.implicit_conversions[id(left)] = ("INTEGER", "REAL")
+        elif lt == "REAL" and rt == "INTEGER":
+            self.annotations.implicit_conversions[id(right)] = ("INTEGER", "REAL")
+
     def _visit_binop(self, expr: BinOp) -> str:
         lt = self.visit_expr(expr.left)
         rt = self.visit_expr(expr.right)
         unknown = "UNKNOWN" in (lt, rt)
         numeric = lt in NUMERIC and rt in NUMERIC
+
         if expr.op in ARITH_OPS:
             if unknown:
                 return "UNKNOWN"
             if not numeric:
-                self._add_error(expr.line, expr.col, f"operação '{expr.op}' inválida entre {lt} e {rt}.")
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"operação '{expr.op}' inválida entre {lt} e {rt}.",
+                )
                 return "UNKNOWN"
+            if expr.op == "/":
+                rval = self._eval_const(expr.right)
+                if rval is not None and not isinstance(rval, bool) and rval == 0:
+                    self._add_warning(expr.line, expr.col, "divisão por constante zero.")
+            self._mark_mixed_numeric_promotion(expr.left, expr.right, lt, rt)
             return "REAL" if "REAL" in (lt, rt) else "INTEGER"
+
         if expr.op == "//":
-            if not unknown and not lt == rt == "CHARACTER":
+            if unknown:
+                return "UNKNOWN"
+            if not (lt == rt == "CHARACTER"):
                 self._add_error(expr.line, expr.col, "concatenação '//' exige CHARACTER.")
+                return "UNKNOWN"
             return "CHARACTER"
+
         if expr.op in REL_OPS:
-            if not unknown and not numeric and not lt == rt == "CHARACTER":
-                self._add_error(expr.line, expr.col, f"comparação '{expr.op}' inválida entre {lt} e {rt}.")
+            if unknown:
+                return "UNKNOWN"
+            if not numeric and not (lt == rt == "CHARACTER"):
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"comparação '{expr.op}' inválida entre {lt} e {rt}.",
+                )
+                return "UNKNOWN"
+            if numeric:
+                self._mark_mixed_numeric_promotion(expr.left, expr.right, lt, rt)
             return "LOGICAL"
+
         if expr.op in LOGIC_BIN_OPS:
-            if not unknown and not lt == rt == "LOGICAL":
-                self._add_error(expr.line, expr.col, f"operador lógico '{expr.op}' exige LOGICAL.")
+            if unknown:
+                return "UNKNOWN"
+            if not (lt == rt == "LOGICAL"):
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"operador lógico '{expr.op}' exige LOGICAL, obteve {lt} e {rt}.",
+                )
+                return "UNKNOWN"
             return "LOGICAL"
+
         return "UNKNOWN"
 
     def _visit_array_or_call(self, expr: ArrayOrCall) -> str:
+        assert self.current_scope is not None
         name = expr.name
-        sym = self.current_scope.symbols.get(name)
+        sym = self.current_scope.lookup(name)
 
+        # 1. Acesso a array local
         if sym is not None and sym.kind == "ARRAY":
-            for arg in expr.args:
+            self.annotations.resolved_calls[id(expr)] = ("ARRAY", sym)
+            self.annotations.resolved_symbols[id(expr)] = sym
+            for i, arg in enumerate(expr.args):
                 itype = self.visit_expr(arg)
                 if itype not in ("INTEGER", "UNKNOWN"):
                     self._add_error(arg.line, arg.col, f"índice de '{name}' deve ser INTEGER.")
+                elif i < len(sym.dims):
+                    idx_val = self._eval_const(arg)
+                    if isinstance(idx_val, int) and not isinstance(idx_val, bool):
+                        lower, upper = sym.dims[i]
+                        if not (lower <= idx_val <= upper):
+                            self._add_error(
+                                arg.line,
+                                arg.col,
+                                f"índice constante {idx_val} fora dos limites [{lower}:{upper}] do array '{name}'.",
+                            )
             if len(expr.args) != len(sym.dims):
-                self._add_error(expr.line, expr.col, f"array '{name}' tem {len(sym.dims)} dimensão(ões), recebeu {len(expr.args)}.")
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"array '{name}' tem {len(sym.dims)} dimensão(ões), recebeu {len(expr.args)}.",
+                )
             return sym.dtype
 
-        unit = self.procedures.get(name)
-        if unit is not None and unit.kind == "FUNCTION":
-            self._check_args(unit, expr.args, expr.line, expr.col)
-            rtype = self._return_type(unit)
-            if sym is not None and sym.dtype != rtype:
-                self._add_error(expr.line, expr.col, f"'{name}' declarado como {sym.dtype}, mas a função devolve {rtype}.")
+        # 2. Chamada a subprograma definido no programa
+        proc = self.symtab.get_procedure(name)
+        if proc is not None:
+            if proc.kind == "SUBROUTINE":
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"'{name}' é uma SUBROUTINE e não pode ser usada numa expressão (use CALL).",
+                )
+                return "UNKNOWN"
+            self.annotations.resolved_calls[id(expr)] = ("FUNCTION", proc)
+            self._check_args(proc, expr.args, expr.line, expr.col)
+            rtype = proc.return_type or "UNKNOWN"
+            if sym is not None and sym.dtype not in ("UNKNOWN", rtype):
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"'{name}' declarado como {sym.dtype}, mas a função devolve {rtype}.",
+                )
             return rtype
 
-        types = [self.visit_expr(a) for a in expr.args]
+        # 3. Chamada a função intrínseca
         if name in INTRINSICS:
+            self.annotations.resolved_calls[id(expr)] = ("INTRINSIC", None)
+            types = [self.visit_expr(a) for a in expr.args]
             low, high, result = INTRINSICS[name]
-            if not low <= len(types) <= high:
-                self._add_error(expr.line, expr.col, f"número de argumentos errado em '{name}'.")
+            if not (low <= len(types) <= high):
+                self._add_error(
+                    expr.line,
+                    expr.col,
+                    f"número de argumentos errado em '{name}' (esperava entre {low} e {high}, recebeu {len(types)}).",
+                )
             if any(t not in (*NUMERIC, "UNKNOWN") for t in types):
                 self._add_error(expr.line, expr.col, f"'{name}' exige argumentos numéricos.")
                 return "UNKNOWN"
+            if "UNKNOWN" in types:
+                return "UNKNOWN"
             return result or ("REAL" if "REAL" in types else "INTEGER")
 
-        self._add_error(expr.line, expr.col, f"'{name}' não é um array nem uma função conhecida.")
+        # 4. Nome desconhecido ou variável escalar indexada
+        for arg in expr.args:
+            self.visit_expr(arg)
+        if sym is not None:
+            self._add_error(
+                expr.line,
+                expr.col,
+                f"'{name}' é um escalar e não pode ser indexado nem invocado como função.",
+            )
+        else:
+            self._add_error(
+                expr.line,
+                expr.col,
+                f"'{name}' não é um array nem uma função conhecida.",
+            )
         return "UNKNOWN"
 
 
