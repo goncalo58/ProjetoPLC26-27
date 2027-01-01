@@ -86,7 +86,7 @@ class Dim(ASTNode):
     """Dimensão de array: `upper` (1-based por omissão) ou `lower:upper`."""
 
     lower: Optional[int]
-    upper: int
+    upper: int | str  # str: nome de constante ou de argumento
 
 
 @dataclass

@@ -374,3 +374,19 @@ def test_goto_e_blocos(corpo, valido):
     fonte = "      PROGRAM T\n      INTEGER I\n" + corpo + "      END\n"
     erros = analyze_semantics(parse(fonte).ast).errors
     assert (not erros) == valido
+
+
+def _erros_dim(fonte):
+    return analyze_semantics(parse(fonte).ast).errors
+
+
+def test_array_ajustavel_e_parameter():
+    assert not _erros_dim(
+        "      PROGRAM T\n      INTEGER M\n      PARAMETER (M=3)\n      INTEGER V(M)\n"
+        "      CALL S(V, M)\n      END\n"
+        "      SUBROUTINE S(A, N)\n      INTEGER N, A(N)\n      A(1) = N\n      END\n"
+    )
+
+
+def test_dimensao_variavel_fora_de_argumento_e_erro():
+    assert _erros_dim("      PROGRAM T\n      INTEGER N, V(N)\n      END\n")

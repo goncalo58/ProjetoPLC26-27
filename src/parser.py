@@ -520,13 +520,18 @@ class _PlyParserRules:
         """dim_list : dim"""
         p[0] = [p[1]]
 
+    def p_dim_bound(self, p: Any) -> None:
+        """dim_bound : INTEGER_CONST
+                     | ID"""
+        p[0] = p[1]
+
     def p_dim_upper(self, p: Any) -> None:
-        """dim : INTEGER_CONST"""
+        """dim : dim_bound"""
         line, col = self._pos(p, 1)
         p[0] = Dim(line=line, col=col, lower=None, upper=p[1])
 
     def p_dim_range(self, p: Any) -> None:
-        """dim : INTEGER_CONST COLON INTEGER_CONST"""
+        """dim : INTEGER_CONST COLON dim_bound"""
         line, col = self._pos(p, 1)
         p[0] = Dim(line=line, col=col, lower=p[1], upper=p[3])
 

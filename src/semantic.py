@@ -424,7 +424,9 @@ class SemanticAnalyzer(NodeVisitor):
         for d in decl.dims:
             lower = d.lower if d.lower is not None else 1
             upper = d.upper
-            if lower > upper:
+            if isinstance(upper, str):
+                upper = self._resolve_bound(decl, upper)
+            if upper is not None and lower > upper:
                 self._add_error(
                     d.line,
                     d.col,
@@ -432,6 +434,27 @@ class SemanticAnalyzer(NodeVisitor):
                 )
             dims.append((lower, upper))
         return dims
+
+    def _resolve_bound(self, decl: Declarator, name: str) -> Optional[int]:
+        """Limite dado por um nome: constante PARAMETER ou array ajustável (devolve None)."""
+        assert self.current_scope is not None
+        bound = self.current_scope.lookup(name)
+        if bound is not None and bound.is_param and type(bound.const_value) is int:
+            return bound.const_value
+        array = self.current_scope.lookup(decl.name)
+        if (
+            array is not None and array.is_arg
+            and bound is not None and bound.is_arg
+            and bound.dtype == "INTEGER" and not bound.dims
+        ):
+            return None  # o tamanho só é conhecido por quem chama
+        self._add_error(
+            decl.line,
+            decl.col,
+            f"dimensão '{name}' do array '{decl.name}' inválida: use uma constante, "
+            "ou um argumento INTEGER se o array também for argumento.",
+        )
+        return None
 
     def _check_shadowing(self, name: str, line: int, col: int) -> None:
         """Emite aviso se uma declaração local sombreia intrínseca ou subprograma."""
@@ -966,11 +989,11 @@ class SemanticAnalyzer(NodeVisitor):
                     idx_val = self._eval_const(arg)
                     if isinstance(idx_val, int) and not isinstance(idx_val, bool):
                         lower, upper = sym.dims[i]
-                        if not (lower <= idx_val <= upper):
+                        if idx_val < lower or (upper is not None and idx_val > upper):
                             self._add_error(
                                 arg.line,
                                 arg.col,
-                                f"índice constante {idx_val} fora dos limites [{lower}:{upper}] do array '{name}'.",
+                                f"índice constante {idx_val} fora dos limites [{lower}:{upper if upper is not None else '*'}] do array '{name}'.",
                             )
             if len(expr.args) != len(sym.dims):
                 self._add_error(
