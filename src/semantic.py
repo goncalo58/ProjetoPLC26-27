@@ -238,6 +238,14 @@ class SemanticAnalyzer(NodeVisitor):
             )
         else:
             labels[label] = line
+            self.current_scope.label_blocks[label] = self._block_path
+
+    def _enter_block(self) -> None:
+        self._block_count += 1
+        self._block_path += (self._block_count,)
+
+    def _leave_block(self) -> None:
+        self._block_path = self._block_path[:-1]
 
     def _eval_const(self, expr: Expr) -> Optional[int | float | bool | str]:
         """Avalia uma expressão constante em tempo de compilação (ou None)."""
@@ -298,6 +306,8 @@ class SemanticAnalyzer(NodeVisitor):
         scope = UnitScope(kind=node.kind, name=node.name)
         self.symtab.add_scope(scope)
         self.current_scope = scope
+        self._block_path: tuple[int, ...] = ()
+        self._block_count = 0
 
         for param in node.params:
             if scope.lookup(param) is not None:
@@ -338,9 +348,13 @@ class SemanticAnalyzer(NodeVisitor):
         self._visit_block(node.body)
         self._register_label(node.end_label, node.line, node.col)
 
-        for target, line, col in scope.goto_targets:
+        for target, line, col, origem in scope.goto_targets:
             if target not in scope.defined_labels:
                 self._add_error(line, col, f"GOTO para label inexistente {target}.")
+                continue
+            destino = scope.label_blocks[target]
+            if origem[: len(destino)] != destino:
+                self._add_error(line, col, f"GOTO {target} salta para dentro de um bloco IF ou DO.")
 
         if node.kind == "FUNCTION" and not scope.assigned_return:
             self._add_error(
@@ -353,6 +367,7 @@ class SemanticAnalyzer(NodeVisitor):
 
     def _visit_block(self, stmts: list[Stmt]) -> None:
         """Visita uma lista de instruções e emparelha cada DO com o seu CONTINUE."""
+        self._enter_block()
         open_dos: list[DoLoop] = []
         for stmt in stmts:
             self._register_label(stmt.label, stmt.line, stmt.col)
@@ -371,10 +386,14 @@ class SemanticAnalyzer(NodeVisitor):
                         stmt.col,
                         f"ciclos DO mal aninhados no label {stmt.label}.",
                     )
+                for d in open_dos:
+                    if d.end_label == stmt.label:
+                        self._leave_block()  # fim do corpo do DO
                 open_dos = [d for d in open_dos if d.end_label != stmt.label]
 
             if isinstance(stmt, DoLoop):
                 open_dos.append(stmt)
+                self._enter_block()  # corpo do DO com label
 
         for do in open_dos:
             self._add_error(
@@ -382,6 +401,8 @@ class SemanticAnalyzer(NodeVisitor):
                 do.col,
                 f"ciclo DO sem 'CONTINUE' com o label {do.end_label} depois dele, no mesmo bloco.",
             )
+            self._leave_block()
+        self._leave_block()
 
     # ------------------------------------------------------------------
     # Declarações
@@ -679,13 +700,15 @@ class SemanticAnalyzer(NodeVisitor):
 
     def visit_DoBlock(self, node: DoBlock) -> None:
         self._check_do_header(node)
+        self._enter_block()
         self._visit_block(node.body)
         if node.enddo_label is not None:
             self._register_label(node.enddo_label, node.line, node.col)
+        self._leave_block()
 
     def visit_Goto(self, node: Goto) -> None:
         assert self.current_scope is not None
-        self.current_scope.goto_targets.append((node.target, node.line, node.col))
+        self.current_scope.goto_targets.append((node.target, node.line, node.col, self._block_path))
 
     def visit_Call(self, node: Call) -> None:
         proc = self.symtab.get_procedure(node.name)

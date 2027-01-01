@@ -52,7 +52,8 @@ class UnitScope:
     name: str
     symbols: dict[str, Symbol] = field(default_factory=dict)
     defined_labels: dict[int, int] = field(default_factory=dict)  # label -> linha
-    goto_targets: list[tuple[int, int, int]] = field(default_factory=list)  # (target, line, col)
+    goto_targets: list[tuple[int, int, int, tuple[int, ...]]] = field(default_factory=list)  # (target, line, col, bloco)
+    label_blocks: dict[int, tuple[int, ...]] = field(default_factory=dict)  # label -> bloco
     assigned_return: bool = False
 
     def lookup(self, name: str) -> Optional[Symbol]:

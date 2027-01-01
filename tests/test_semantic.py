@@ -360,3 +360,17 @@ def test_cli_check_valid_and_invalid(tmp_path: Path) -> None:
     )
     assert proc_err.returncode != 0
     assert "Erro semântico (linha 3" in proc_err.stderr
+
+@pytest.mark.parametrize(
+    "corpo, valido",
+    [
+        ("      GOTO 5\n      IF (.TRUE.) THEN\n5     CONTINUE\n      ENDIF\n", False),
+        ("      GOTO 5\n      DO 10 I = 1, 3\n5     CONTINUE\n10    CONTINUE\n", False),
+        ("      IF (.TRUE.) THEN\n      GOTO 5\n      ENDIF\n5     CONTINUE\n", True),
+        ("      DO 10 I = 1, 3\n      GOTO 10\n10    CONTINUE\n", True),
+    ],
+)
+def test_goto_e_blocos(corpo, valido):
+    fonte = "      PROGRAM T\n      INTEGER I\n" + corpo + "      END\n"
+    erros = analyze_semantics(parse(fonte).ast).errors
+    assert (not erros) == valido
