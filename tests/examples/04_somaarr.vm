@@ -1,0 +1,54 @@
+pushi 0                      // gp[0]: array NUMS (base)
+pushi 0                      // gp[1]: I (INTEGER)
+pushi 0                      // gp[2]: SOMA (INTEGER)
+pushi 0                      // gp[3]: temp
+
+start                        // PROGRAM SOMAARR
+    alloc 5                      // aloca NUMS(1:5)
+    storeg 0
+    pushi 0
+    storeg 2                     // linha 4
+    pushs "Introduza 5 numeros inteiros:"
+    writes
+    writeln                      // linha 5
+    pushi 1
+    storeg 1                     // DO I (linha 6)
+    pushi 5                      // iterações em compile-time
+    storeg 3
+somaarr_do_test_1:
+    pushg 3
+    pushi 0
+    sup
+    jz somaarr_do_end_2
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    read                         // linha 7
+    atoi
+    storen
+    pushg 2
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    loadn
+    add
+    storeg 2                     // linha 8
+somaarr_l30:    // linha 9
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 3
+    pushi 1
+    sub
+    storeg 3
+    jump somaarr_do_test_1
+somaarr_do_end_2:
+    pushs "A soma dos numeros e: "
+    writes
+    pushg 2
+    writei
+    writeln                      // linha 10
+stop

@@ -1,0 +1,5 @@
+start                        // PROGRAM HELLO
+    pushs "Ola, Mundo!"
+    writes
+    writeln                      // linha 2
+stop

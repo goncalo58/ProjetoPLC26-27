@@ -1,0 +1,54 @@
+pushi 0                      // gp[0]: N (INTEGER)
+pushi 0                      // gp[1]: I (INTEGER)
+pushi 0                      // gp[2]: FAT (INTEGER)
+pushi 0                      // gp[3]: temp
+
+start                        // PROGRAM FATORIAL
+    pushs "Introduza um numero inteiro positivo:"
+    writes
+    writeln                      // linha 3
+    read                         // linha 4
+    atoi
+    storeg 0
+    pushi 1
+    storeg 2                     // linha 5
+    pushi 1
+    storeg 1                     // DO I (linha 6)
+    pushg 0
+    pushg 1
+    sub
+    pushi 1
+    add
+    pushi 1
+    div
+    storeg 3
+fatorial_do_test_1:
+    pushg 3
+    pushi 0
+    sup
+    jz fatorial_do_end_2
+    pushg 2
+    pushg 1
+    mul
+    storeg 2                     // linha 7
+fatorial_l10:    // linha 8
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 3
+    pushi 1
+    sub
+    storeg 3
+    jump fatorial_do_test_1
+fatorial_do_end_2:
+    pushs "Fatorial de "
+    writes
+    pushg 0
+    writei
+    pushs ": "
+    writes
+    pushg 2
+    writei
+    writeln                      // linha 9
+stop

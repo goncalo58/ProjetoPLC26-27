@@ -1,0 +1,55 @@
+pushi 0                      // gp[0]: A (INTEGER)
+pushi 0                      // gp[1]: B (INTEGER)
+
+start                        // PROGRAM TESTSUB
+    pushi 10
+    storeg 0                     // linha 3
+    pushi 25
+    storeg 1                     // linha 4
+    pushs "Antes da troca: A = "
+    writes
+    pushg 0
+    writei
+    pushs " B = "
+    writes
+    pushg 1
+    writei
+    writeln                      // linha 5
+    pushgp
+    pushi 0
+    padd
+    pushgp
+    pushi 1
+    padd
+    pusha sub_troca              // CALL TROCA (linha 6)
+    call
+    pop 2
+    pushs "Depois da troca: A = "
+    writes
+    pushg 0
+    writei
+    pushs " B = "
+    writes
+    pushg 1
+    writei
+    writeln                      // linha 7
+stop
+
+sub_troca:    // SUBROUTINE TROCA(X, Y)
+    pushi 0                      // fp[0]: AUX (INTEGER)
+    pushl -2
+    load 0
+    storel 0                     // linha 12
+    pushl -1
+    load 0
+    pushl -2
+    swap
+    store 0                      // linha 13
+    pushl 0
+    pushl -1
+    swap
+    store 0                      // linha 14
+    jump sub_troca_epilogue      // RETURN (linha 15)
+sub_troca_epilogue:
+    pop 1                        // limpa variáveis locais
+    return

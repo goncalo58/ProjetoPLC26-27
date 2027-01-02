@@ -1,0 +1,104 @@
+pushi 0                      // gp[0]: NUM (INTEGER)
+pushi 0                      // gp[1]: BASE (INTEGER)
+pushi 0                      // gp[2]: RESULT (INTEGER)
+pushi 0                      // gp[3]: temp
+
+start                        // PROGRAM CONVERSOR
+    pushs "INTRODUZA UM NUMERO DECIMAL INTEIRO:"
+    writes
+    writeln                      // linha 3
+    read                         // linha 4
+    atoi
+    storeg 0
+    pushi 2
+    storeg 1                     // DO BASE (linha 5)
+    pushi 8                      // iterações em compile-time
+    storeg 3
+conversor_do_test_1:
+    pushg 3
+    pushi 0
+    sup
+    jz conversor_do_end_2
+    pushi 0                      // slot retorno CONVRT
+    pushgp
+    pushi 0
+    padd
+    pushgp
+    pushi 1
+    padd
+    pusha fn_convrt
+    call
+    pop 2
+    storeg 2                     // linha 6
+    pushs "BASE "
+    writes
+    pushg 1
+    writei
+    pushs ": "
+    writes
+    pushg 2
+    writei
+    writeln                      // linha 7
+conversor_l10:    // linha 8
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 3
+    pushi 1
+    sub
+    storeg 3
+    jump conversor_do_test_1
+conversor_do_end_2:
+stop
+
+fn_convrt:    // FUNCTION CONVRT(N, B)
+    pushi 0                      // fp[0]: CONVRT (INTEGER)
+    pushi 0                      // fp[1]: QUOT (INTEGER)
+    pushi 0                      // fp[2]: REM (INTEGER)
+    pushi 0                      // fp[3]: POT (INTEGER)
+    pushi 0                      // fp[4]: VAL (INTEGER)
+    pushi 0
+    storel 4                     // linha 13
+    pushi 1
+    storel 3                     // linha 14
+    pushl -2
+    load 0
+    storel 1                     // linha 15
+convrt_l20:    // linha 16
+    pushl 1
+    pushi 0
+    sup
+    jz convrt_else_4             // linha 16
+    pushl 1
+    pushl -1
+    load 0
+    mod
+    storel 2                     // linha 17
+    pushl 4
+    pushl 2
+    pushl 3
+    mul
+    add
+    storel 4                     // linha 18
+    pushl 1
+    pushl -1
+    load 0
+    div
+    storel 1                     // linha 19
+    pushl 3
+    pushi 10
+    mul
+    storel 3                     // linha 20
+    jump convrt_l20              // linha 21
+    jump convrt_endif_3
+convrt_else_4:
+convrt_endif_3:
+    pushl 4
+    storel 0                     // linha 23
+    jump fn_convrt_epilogue      // RETURN (linha 24)
+fn_convrt_epilogue:
+    pushl 0                      // retorno de CONVRT
+    storel -3
+    pop 5                        // limpa variáveis locais
+    return

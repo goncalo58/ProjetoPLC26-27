@@ -1,0 +1,59 @@
+pushi 0                      // gp[0]: NUM (INTEGER)
+pushi 0                      // gp[1]: I (INTEGER)
+pushi 0                      // gp[2]: ISPRIM (LOGICAL)
+
+start                        // PROGRAM PRIMO
+    pushs "Introduza um numero inteiro positivo:"
+    writes
+    writeln                      // linha 4
+    read                         // linha 5
+    atoi
+    storeg 0
+    pushi 1
+    storeg 2                     // linha 6
+    pushi 2
+    storeg 1                     // linha 7
+primo_l20:    // linha 8
+    pushg 1
+    pushg 0
+    pushi 2
+    div
+    infeq
+    pushg 2
+    and
+    jz primo_else_2              // linha 8
+    pushg 0
+    pushg 1
+    mod
+    pushi 0
+    equal
+    jz primo_else_4              // linha 9
+    pushi 0
+    storeg 2                     // linha 10
+    jump primo_endif_3
+primo_else_4:
+primo_endif_3:
+    pushg 1
+    pushi 1
+    add
+    storeg 1                     // linha 12
+    jump primo_l20               // linha 13
+    jump primo_endif_1
+primo_else_2:
+primo_endif_1:
+    pushg 2
+    jz primo_else_6              // linha 15
+    pushg 0
+    writei
+    pushs " e um numero primo"
+    writes
+    writeln                      // linha 16
+    jump primo_endif_5
+primo_else_6:
+    pushg 0
+    writei
+    pushs " nao e um numero primo"
+    writes
+    writeln                      // linha 18
+primo_endif_5:
+stop

@@ -1,0 +1,163 @@
+pushi 0                      // gp[0]: array NUMS (base)
+pushi 0                      // gp[1]: I (INTEGER)
+pushi 0                      // gp[2]: N (INTEGER)
+pushi 0                      // gp[3]: TEMP (INTEGER)
+pushi 0                      // gp[4]: TROCOU (LOGICAL)
+pushi 0                      // gp[5]: temp
+pushi 0                      // gp[6]: temp
+pushi 0                      // gp[7]: temp
+
+start                        // PROGRAM ORDENA
+    alloc 5                      // aloca NUMS(1:5)
+    storeg 0
+    pushs "Introduza 5 numeros inteiros para ordenar:"
+    writes
+    writeln                      // linha 6
+    pushi 1
+    storeg 1                     // DO I (linha 7)
+    pushi 5                      // iterações em compile-time
+    storeg 5
+ordena_do_test_1:
+    pushg 5
+    pushi 0
+    sup
+    jz ordena_do_end_2
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    read                         // linha 8
+    atoi
+    storen
+ordena_l10:    // linha 9
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 5
+    pushi 1
+    sub
+    storeg 5
+    jump ordena_do_test_1
+ordena_do_end_2:
+    pushi 5
+    storeg 2                     // linha 10
+ordena_l20:    // linha 12
+    pushi 0
+    storeg 4                     // linha 12
+    pushi 1
+    storeg 1                     // DO I (linha 13)
+    pushg 2
+    pushi 1
+    sub
+    pushg 1
+    sub
+    pushi 1
+    add
+    pushi 1
+    div
+    storeg 6
+ordena_do_test_3:
+    pushg 6
+    pushi 0
+    sup
+    jz ordena_do_end_4
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    loadn
+    pushg 0
+    pushg 1
+    pushi 1
+    add
+    pushi 1
+    sub
+    loadn
+    sup
+    jz ordena_else_6             // linha 14
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    loadn
+    storeg 3                     // linha 15
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    pushg 0
+    pushg 1
+    pushi 1
+    add
+    pushi 1
+    sub
+    loadn
+    storen                       // linha 16
+    pushg 0
+    pushg 1
+    pushi 1
+    add
+    pushi 1
+    sub
+    pushg 3
+    storen                       // linha 17
+    pushi 1
+    storeg 4                     // linha 18
+    jump ordena_endif_5
+ordena_else_6:
+ordena_endif_5:
+ordena_l30:    // linha 20
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 6
+    pushi 1
+    sub
+    storeg 6
+    jump ordena_do_test_3
+ordena_do_end_4:
+    pushg 2
+    pushi 1
+    sub
+    storeg 2                     // linha 22
+    pushg 4
+    pushg 2
+    pushi 1
+    sup
+    and
+    jz ordena_lif_7              // linha 24
+    jump ordena_l20              // linha 24
+ordena_lif_7:
+    pushs "Array ordenado:"
+    writes
+    writeln                      // linha 26
+    pushi 1
+    storeg 1                     // DO I (linha 27)
+    pushi 5                      // iterações em compile-time
+    storeg 7
+ordena_do_test_8:
+    pushg 7
+    pushi 0
+    sup
+    jz ordena_do_end_9
+    pushg 0
+    pushg 1
+    pushi 1
+    sub
+    loadn
+    writei
+    writeln                      // linha 28
+ordena_l40:    // linha 29
+    pushg 1
+    pushi 1
+    add
+    storeg 1
+    pushg 7
+    pushi 1
+    sub
+    storeg 7
+    jump ordena_do_test_8
+ordena_do_end_9:
+stop
