@@ -390,3 +390,18 @@ def test_array_ajustavel_e_parameter():
 
 def test_dimensao_variavel_fora_de_argumento_e_erro():
     assert _erros_dim("      PROGRAM T\n      INTEGER N, V(N)\n      END\n")
+
+
+@pytest.mark.parametrize(
+    "corpo, valido",
+    [
+        ("      DO 10 I = 1, 3\n      I = I + 1\n10    CONTINUE\n", False),
+        ("      DO 10 I = 1, 3\n      READ *, I\n10    CONTINUE\n", False),
+        ("      DO I = 1, 3\n      DO I = 1, 2\n      ENDDO\n      ENDDO\n", False),
+        ("      DO 10 I = 1, 3\n10    CONTINUE\n      I = 0\n", True),
+    ],
+)
+def test_variavel_do_ciclo_do(corpo, valido):
+    fonte = "      PROGRAM T\n      INTEGER I\n" + corpo + "      END\n"
+    erros = analyze_semantics(parse(fonte).ast).errors
+    assert (not erros) == valido

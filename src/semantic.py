@@ -308,6 +308,7 @@ class SemanticAnalyzer(NodeVisitor):
         self.current_scope = scope
         self._block_path: tuple[int, ...] = ()
         self._block_count = 0
+        self._do_vars: list[str] = []  # variaveis dos ciclos DO abertos
 
         for param in node.params:
             if scope.lookup(param) is not None:
@@ -389,11 +390,13 @@ class SemanticAnalyzer(NodeVisitor):
                 for d in open_dos:
                     if d.end_label == stmt.label:
                         self._leave_block()  # fim do corpo do DO
+                        self._do_vars.pop()
                 open_dos = [d for d in open_dos if d.end_label != stmt.label]
 
             if isinstance(stmt, DoLoop):
                 open_dos.append(stmt)
                 self._enter_block()  # corpo do DO com label
+                self._do_vars.append(stmt.var)
 
         for do in open_dos:
             self._add_error(
@@ -402,6 +405,7 @@ class SemanticAnalyzer(NodeVisitor):
                 f"ciclo DO sem 'CONTINUE' com o label {do.end_label} depois dele, no mesmo bloco.",
             )
             self._leave_block()
+            self._do_vars.pop()
         self._leave_block()
 
     # ------------------------------------------------------------------
@@ -608,6 +612,7 @@ class SemanticAnalyzer(NodeVisitor):
             self.annotations.resolved_symbols[id(target)] = sym
         else:
             assert isinstance(target, Var)
+            self._check_do_var(target.name, node.line, node.col)
             proc = self.symtab.get_procedure(target.name)
             if proc is not None and target.name != self.current_scope.name:
                 self._add_error(
@@ -692,9 +697,16 @@ class SemanticAnalyzer(NodeVisitor):
         self._check_condition(node.cond)
         self.visit(node.stmt)
 
+    def _check_do_var(self, name: str, line: int, col: int) -> None:
+        if name in self._do_vars:
+            self._add_error(
+                line, col, f"a variável '{name}' controla um ciclo DO e não pode ser alterada dentro dele."
+            )
+
     def _check_do_header(self, node: DoLoop | DoBlock) -> None:
         var = self._ensure_symbol(node.var, node.line, node.col)
         self.annotations.resolved_symbols[id(node)] = var
+        self._check_do_var(node.var, node.line, node.col)
         if var.is_param:
             self._add_error(
                 node.line,
@@ -724,7 +736,9 @@ class SemanticAnalyzer(NodeVisitor):
     def visit_DoBlock(self, node: DoBlock) -> None:
         self._check_do_header(node)
         self._enter_block()
+        self._do_vars.append(node.var)
         self._visit_block(node.body)
+        self._do_vars.pop()
         if node.enddo_label is not None:
             self._register_label(node.enddo_label, node.line, node.col)
         self._leave_block()
@@ -757,6 +771,7 @@ class SemanticAnalyzer(NodeVisitor):
                 sym = self._ensure_symbol(item.name, item.line, item.col)
                 self.annotations.resolved_symbols[id(item)] = sym
                 self.annotations.expr_types[id(item)] = sym.dtype
+                self._check_do_var(item.name, item.line, item.col)
                 if sym.is_param:
                     self._add_error(
                         item.line,
